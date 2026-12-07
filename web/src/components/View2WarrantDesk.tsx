@@ -52,7 +52,6 @@ interface View2WarrantDeskProps {
   testPersonas: TestSmartcardPersona[];
   rpId: string;
   smartcardBarEnabled: boolean;
-  isMobileViewport: boolean;
   onCreateWarrant: (env: DSSEEnvelope) => Promise<void>;
   onRevokeSigner: (principalId: string, keyFp: string) => Promise<void>;
   onResolveException: (exceptionId: string, decision: 'APPROVED' | 'REJECTED', env: DSSEEnvelope) => Promise<void>;
@@ -85,7 +84,6 @@ export const View2WarrantDesk: React.FC<View2WarrantDeskProps> = ({
   testPersonas,
   rpId,
   smartcardBarEnabled,
-  isMobileViewport,
   onCreateWarrant,
   onRevokeSigner,
   onResolveException,
@@ -448,7 +446,6 @@ export const View2WarrantDesk: React.FC<View2WarrantDeskProps> = ({
                       principals={principals}
                       rpId={rpId}
                       smartcardBarEnabled={smartcardBarEnabled}
-                      isMobileViewport={isMobileViewport}
                       submitLabel="CO-SIGN & APPROVE ROLLOUT"
                       onSubmitEnvelope={(env) => onResolveException(ex.exception_id, 'APPROVED', env)}
                       secondaryLabel="CO-SIGN & REJECT (KEEP BRIDGE)"
@@ -899,7 +896,6 @@ export const View2WarrantDesk: React.FC<View2WarrantDeskProps> = ({
             principals={principals}
             rpId={rpId}
             smartcardBarEnabled={smartcardBarEnabled}
-            isMobileViewport={isMobileViewport}
             submitLabel="MINT DUAL-SIGNED STANDING WARRANT"
             onSubmitEnvelope={onCreateWarrant}
           />
@@ -969,8 +965,7 @@ export const View2WarrantDesk: React.FC<View2WarrantDeskProps> = ({
             )}
             <button
               type="submit"
-              disabled={isMobileViewport}
-              className="w-full py-2 rounded bg-indigo-700 hover:bg-indigo-800 text-white font-bold disabled:opacity-40"
+              className="w-full py-2 rounded bg-indigo-700 hover:bg-indigo-800 text-white font-bold"
             >
               {bootstrapState?.sealed ? 'Capture & Co-Sign 2-of-2 WebAuthn Key' : 'Enroll Genesis Hardware WebAuthn Key'}
             </button>
@@ -995,7 +990,6 @@ export const View2WarrantDesk: React.FC<View2WarrantDeskProps> = ({
               principals={principals}
               rpId={rpId}
               smartcardBarEnabled={smartcardBarEnabled}
-              isMobileViewport={isMobileViewport}
               submitLabel="CO-SIGN 2-OF-2 & ENROLL HARDWARE KEY"
               onSubmitEnvelope={async (env) => {
                 await onEnrollWebAuthn(pendingHwPayload, undefined, env);
@@ -1035,7 +1029,7 @@ export const View2WarrantDesk: React.FC<View2WarrantDeskProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           {warrants.map((w) => (
             <div
               key={w.warrant_id}

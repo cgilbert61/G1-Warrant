@@ -17,7 +17,6 @@ interface DualKeyCeremonyPanelProps {
   principals: Principal[];
   rpId: string;
   smartcardBarEnabled: boolean;
-  isMobileViewport: boolean;
   submitLabel: string;
   onSubmitEnvelope: (env: DSSEEnvelope) => Promise<void>;
   secondaryLabel?: string;
@@ -32,7 +31,6 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
   principals,
   rpId,
   smartcardBarEnabled,
-  isMobileViewport,
   submitLabel,
   onSubmitEnvelope,
   secondaryLabel,
@@ -79,7 +77,6 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
   };
 
   const handleSmartcardSign = (slot: 1 | 2, persona: TestSmartcardPersona) => {
-    if (isMobileViewport) return;
     setErrorMsg(null);
     try {
       const state = ensureUnsigned();
@@ -92,7 +89,6 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
   };
 
   const handleWebAuthnSign = async (slot: 1 | 2, principal: Principal) => {
-    if (isMobileViewport) return;
     setErrorMsg(null);
     setBusy(true);
     try {
@@ -163,18 +159,6 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
         </div>
       )}
 
-      {isMobileViewport && (
-        <div
-          role="alert"
-          className="bg-amber-100 border border-amber-400 text-amber-950 text-xs p-2.5 rounded flex items-center gap-2"
-        >
-          <ShieldAlert className="w-4 h-4 shrink-0" />
-          <span>
-            <strong>VIEWPORT POLICY (&lt; 1024px):</strong> Cryptographic dual-key signing is disabled on mobile viewports. Use desktop (&gt;= 1024px) for hardware ceremonies.
-          </span>
-        </div>
-      )}
-
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {/* SLOT 1 */}
         <div className="bg-white border border-slate-200 rounded p-3 space-y-2">
@@ -199,7 +183,7 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
                 <button
                   key={`s1-${p.key_id}`}
                   type="button"
-                  disabled={isMobileViewport || busy}
+                  disabled={busy}
                   onClick={() => handleSmartcardSign(1, p)}
                   className={`text-[11px] px-2 py-1 rounded border font-medium transition ${
                     p.role === 'SERVICE_OWNER' && !p.principal_id.includes('mallory')
@@ -220,7 +204,7 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
                 <button
                   key={`hw1-${hp.key_id}`}
                   type="button"
-                  disabled={isMobileViewport || busy}
+                  disabled={busy}
                   onClick={() => handleWebAuthnSign(1, hp)}
                   className="text-[11px] px-2 py-1 rounded border border-indigo-300 bg-indigo-50 text-indigo-950 hover:bg-indigo-100 font-medium disabled:opacity-40"
                 >
@@ -255,7 +239,7 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
                 <button
                   key={`s2-${p.key_id}`}
                   type="button"
-                  disabled={isMobileViewport || busy}
+                  disabled={busy}
                   onClick={() => handleSmartcardSign(2, p)}
                   className={`text-[11px] px-2 py-1 rounded border font-medium transition ${
                     p.role === 'AUTHORIZING_OFFICIAL'
@@ -276,7 +260,7 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
                 <button
                   key={`hw2-${hp.key_id}`}
                   type="button"
-                  disabled={isMobileViewport || busy}
+                  disabled={busy}
                   onClick={() => handleWebAuthnSign(2, hp)}
                   className="text-[11px] px-2 py-1 rounded border border-indigo-300 bg-indigo-50 text-indigo-950 hover:bg-indigo-100 font-medium disabled:opacity-40"
                 >
@@ -299,7 +283,7 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
         {secondaryLabel && onSecondaryEnvelope && (
           <button
             type="button"
-            disabled={isMobileViewport || !slot1Sig || !slot2Sig || busy}
+            disabled={!slot1Sig || !slot2Sig || busy}
             onClick={() => executeSubmit(onSecondaryEnvelope)}
             className="px-3 py-1.5 text-xs font-bold rounded border border-red-300 bg-red-50 text-red-900 hover:bg-red-100 disabled:opacity-40"
           >
@@ -308,7 +292,7 @@ export const DualKeyCeremonyPanel: React.FC<DualKeyCeremonyPanelProps> = ({
         )}
         <button
           type="button"
-          disabled={isMobileViewport || !slot1Sig || !slot2Sig || busy}
+          disabled={!slot1Sig || !slot2Sig || busy}
           onClick={() => executeSubmit(onSubmitEnvelope)}
           className="px-4 py-1.5 text-xs font-bold rounded bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-40"
         >

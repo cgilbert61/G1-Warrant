@@ -3,6 +3,14 @@
 @tailwind utilities;
 
 @layer base {
+  html, body {
+    min-width: 1280px;
+    width: 100%;
+  }
+  #root {
+    min-height: 100vh;
+    width: 100%;
+  }
   body {
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     transition: background-color 150ms ease, color 150ms ease;

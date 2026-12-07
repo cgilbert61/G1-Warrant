@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Radio, RefreshCw, X, ShieldCheck, ArrowRight, Terminal } from 'lucide-react';
 import type { FeedRuntimeConfig, LiveFeedStatus } from '../types';
 import { shortHash } from '../lib/templates';
@@ -30,6 +30,16 @@ export const LiveFeedsModal: React.FC<LiveFeedsModalProps> = ({
   const [osvUrl, setOsvUrl] = useState(feedStatus.config.osv_api_url);
   const [trivyEnabled, setTrivyEnabled] = useState(feedStatus.config.trivy_enabled);
 
+  useEffect(() => {
+    if (feedStatus?.config) {
+      setMode(feedStatus.config.mode);
+      setCisaUrl(feedStatus.config.cisa_kev_url);
+      setPollInterval(feedStatus.config.kev_poll_interval);
+      setOsvUrl(feedStatus.config.osv_api_url);
+      setTrivyEnabled(feedStatus.config.trivy_enabled);
+    }
+  }, [feedStatus?.config]);
+
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -48,7 +58,7 @@ export const LiveFeedsModal: React.FC<LiveFeedsModalProps> = ({
     }
   };
 
-  const isLive = feedStatus.config.mode === 'live';
+  const isLive = mode === 'live' || feedStatus?.config?.mode === 'live';
 
   return (
     <div

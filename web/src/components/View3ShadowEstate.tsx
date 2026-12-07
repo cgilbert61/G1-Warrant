@@ -59,9 +59,9 @@ export const View3ShadowEstate: React.FC<View3ShadowEstateProps> = ({
       </div>
 
       {activeTab === 'SHADOW' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="grid grid-cols-12 gap-3 w-full">
           {/* Left Pane: Canary & Rollback Run Selector */}
-          <div className="lg:col-span-4 bg-white border border-slate-200 rounded p-3 space-y-2 max-h-[700px] overflow-y-auto">
+          <div className="col-span-4 bg-white border border-slate-200 rounded p-3 space-y-2 max-h-[700px] overflow-y-auto">
             <div className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-200 pb-2">
               Shadow &amp; Canary Runs ({shadowRuns.length})
             </div>
@@ -110,7 +110,7 @@ export const View3ShadowEstate: React.FC<View3ShadowEstateProps> = ({
           </div>
 
           {/* Right Pane: Split-Pane Differential Inspector */}
-          <div className="lg:col-span-8 space-y-4">
+          <div className="col-span-8 space-y-4">
             {!selectedRun ? (
               <div className="bg-white border border-slate-200 rounded p-8 text-center text-xs font-mono text-slate-500">
                 Select a Shadow/Canary run on the left to inspect differential telemetry.

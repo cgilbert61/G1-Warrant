@@ -65,10 +65,10 @@ export const View5AuditorLedger: React.FC<View5AuditorLedgerProps> = ({
     if (!filterText) return true;
     const q = filterText.toLowerCase();
     return (
-      a.cve_id.toLowerCase().includes(q) ||
-      a.service_id.toLowerCase().includes(q) ||
-      a.attestation_id.toLowerCase().includes(q) ||
-      a.warrant_id.toLowerCase().includes(q)
+      (a.cve_id || '').toLowerCase().includes(q) ||
+      (a.service_id || '').toLowerCase().includes(q) ||
+      (a.attestation_id || '').toLowerCase().includes(q) ||
+      (a.warrant_id || '').toLowerCase().includes(q)
     );
   });
 
@@ -217,6 +217,25 @@ export const View5AuditorLedger: React.FC<View5AuditorLedgerProps> = ({
                           {att.distributor_id}
                         </span>
                       )}
+                      {(() => {
+                        const sigs = att.dsse_envelope?.signatures || [];
+                        const hasPQ = sigs.some((s) => s.alg === 'ML-DSA-65');
+                        return hasPQ ? (
+                          <span
+                            className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900"
+                            title="Dual-signed: Ed25519 + ML-DSA-65 (FIPS 204)"
+                          >
+                            dual-verified (Ed25519 + ML-DSA-65)
+                          </span>
+                        ) : (
+                          <span
+                            className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900"
+                            title="Legacy single-signed Ed25519 attestation"
+                          >
+                            single-verified (legacy)
+                          </span>
+                        );
+                      })()}
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -252,7 +271,7 @@ export const View5AuditorLedger: React.FC<View5AuditorLedgerProps> = ({
                         ? `${att.landed_asset_count || 0}/${att.targeted_asset_count} Landed (RebootWait: ${
                             att.reboot_waiting_count || 0
                           }, Failed: ${att.failed_asset_count || 0})`
-                        : `${att.fleet_digest_manifest.length}/${att.fleet_digest_manifest.length} Running Patched Digest`}
+                        : `${(att.fleet_digest_manifest || []).length}/${(att.fleet_digest_manifest || []).length} Running Patched Digest`}
                     </div>
                     <div>
                       <span className="text-slate-500">TTVR:</span> {att.ttvr_seconds}s

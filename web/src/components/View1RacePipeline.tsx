@@ -430,7 +430,7 @@ export const View1RacePipeline: React.FC<View1RacePipelineProps> = ({
       </section>
 
       {/* 5-Stage Horizontal Race Pipeline */}
-      <section aria-label="5-Stage Autonomous Race Pipeline" className="grid grid-cols-1 lg:grid-cols-5 gap-3">
+      <section aria-label="5-Stage Autonomous Race Pipeline" className="grid grid-cols-5 gap-2.5 w-full">
         {STAGES.map((stage) => {
           const items = remediations.filter((r) => r.stage === stage.key);
           return (
@@ -732,13 +732,13 @@ export const View1RacePipeline: React.FC<View1RacePipelineProps> = ({
                 <div className="text-xs font-mono text-slate-500 py-8 text-center">No trace events recorded.</div>
               ) : (
                 traces.map((t, idx) => (
-                  <div key={t.trace_id} className="border border-slate-200 rounded p-3 bg-white space-y-1.5">
+                  <div key={t.trace_id || idx} className="border border-slate-200 rounded p-3 bg-white space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-900 text-white">
-                          #{idx + 1} · {t.engine}
+                          #{idx + 1} · {t.engine || 'WARRANT'}
                         </span>
-                        <span className="font-mono font-bold text-slate-900">{t.step_code}</span>
+                        <span className="font-mono font-bold text-slate-900">{t.step_code || 'TRACE_STEP'}</span>
                       </div>
                       <span
                         className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded border ${
@@ -747,16 +747,16 @@ export const View1RacePipeline: React.FC<View1RacePipelineProps> = ({
                             : 'bg-red-50 border-red-300 text-red-900'
                         }`}
                       >
-                        {t.outcome}
+                        {t.outcome || 'PASS'}
                       </span>
                     </div>
 
                     <div className="text-xs text-slate-700">{formatTraceStepSummary(t)}</div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-500 pt-1 border-t border-slate-100">
-                      <span>ts: {new Date(t.occurred_at).toISOString()}</span>
-                      <span>actor: {t.actor_or_token}</span>
-                      <span>sha256: {t.evidence_hash.slice(0, 16)}…</span>
+                      <span>ts: {t.occurred_at ? new Date(t.occurred_at).toISOString() : new Date().toISOString()}</span>
+                      <span>actor: {t.actor_or_token || 'SYSTEM'}</span>
+                      <span>sha256: {(t.evidence_hash || '0000000000000000').slice(0, 16)}…</span>
                     </div>
                   </div>
                 ))

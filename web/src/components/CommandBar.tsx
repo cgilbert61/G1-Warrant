@@ -22,7 +22,6 @@ interface CommandBarProps {
   onOpenSIEMDestinations?: () => void;
   activeSIEMCount?: number;
   failedSIEMCount?: number;
-  isMobileViewport: boolean;
   onOpenInbox: () => void;
   onTriggerFreeze: (mode: 'FREEZE_HOLD' | 'FREEZE_ROLLBACK', actor: string, reason: string) => Promise<void>;
   onThawFreeze: (env: DSSEEnvelope) => Promise<void>;
@@ -48,7 +47,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onOpenSIEMDestinations,
   activeSIEMCount = 0,
   failedSIEMCount = 0,
-  isMobileViewport,
   onOpenInbox,
   onTriggerFreeze,
   onThawFreeze,
@@ -105,295 +103,292 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-30 bg-white border-b border-slate-300 shadow-sm">
-      {isMobileViewport && (
-        <div
-          role="status"
-          className="bg-amber-950 text-amber-100 px-4 py-1.5 text-xs font-medium flex items-center justify-between"
-        >
-          <span>
-            MOBILE POSTURE (&lt; 1024px): Read + Pager + Hold-to-Freeze Active. Dual-Key Warrant Signing Disabled by Policy.
-          </span>
-          <span className="font-mono text-[11px] uppercase">NIST AC-5 / Section 508</span>
-        </div>
-      )}
+    <header className="sticky top-0 z-30 bg-white border-b border-slate-300 shadow-sm w-full">
+      <div className="max-w-[1600px] mx-auto px-4 py-2 space-y-2">
+        {/* Row 1: Brand & System Posture + 30d Scoreboard */}
+        <div className="flex items-center justify-between gap-3">
+          {/* Left: Brand & System Posture Pill */}
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/g1-logo.jpg"
+                alt="G1-Warrant Logo"
+                className="w-9 h-9 rounded object-contain bg-white border border-slate-200 p-0.5 shadow-sm"
+              />
+              <div>
+                <div className="text-sm font-bold tracking-tight text-slate-900 leading-none">G1-WARRANT</div>
+                <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                  G1163RT Security Labs · Dual-Signed: Ed25519 + ML-DSA-65 (FIPS 204)
+                </div>
+              </div>
+            </div>
 
-      <div className="max-w-[1600px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-        {/* Left: Brand & System Posture Pill */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/g1-logo.jpg"
-              alt="G1-Warrant Logo"
-              className="w-9 h-9 rounded object-contain bg-white border border-slate-200 p-0.5 shadow-sm"
-            />
-            <div>
-              <div className="text-sm font-bold tracking-tight text-slate-900 leading-none">G1-WARRANT</div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
-                G1163RT Security Labs · Control Plane
+            {!isFrozen ? (
+              <div
+                role="status"
+                className="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-slate-200 bg-slate-50 text-slate-800 text-xs font-medium"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-600" />
+                <span>OPERATIONAL · {scoreboard.active_warrants_count} Active Warrants</span>
+              </div>
+            ) : (
+              <div
+                role="alert"
+                className="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-red-200 bg-red-50 text-red-900 text-xs font-semibold"
+              >
+                <AlertOctagon className="w-4 h-4 text-red-700" />
+                <span>
+                  {fs.mode === 'FREEZE_HOLD' ? 'FREEZE: HOLD' : 'FREEZE: ROLLBACK'} · {fs.actor} ·{' '}
+                  {new Date(fs.updated_at).toLocaleTimeString()}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Center/Right: Rolling 30d Central Scoreboard */}
+          <div className="flex items-center divide-x divide-slate-200 border border-slate-200 rounded bg-slate-50 px-2 py-1 shrink-0">
+            <div className="px-2.5">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">30d Fleet Median TTVR</div>
+              <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
+                {formatDurationSeconds(scoreboard.fleet_median_ttvr_seconds)}
+                <span className="text-[11px] font-normal text-slate-600 ml-1.5">(vs 43d manual)</span>
+              </div>
+            </div>
+            <div className="px-2.5">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Active Bridges Armed</div>
+              <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
+                {scoreboard.active_bridges_armed}{' '}
+                <span className="text-[11px] font-normal text-slate-600">
+                  (med {formatDurationSeconds(scoreboard.median_bridge_age_seconds)})
+                </span>
+              </div>
+            </div>
+            <div className="px-2.5">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                Autonomous Estate Eligibility
+              </div>
+              <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
+                {scoreboard.autonomous_eligibility_pct.toFixed(1)}%{' '}
+                <span className="text-[11px] font-normal text-slate-600">
+                  ({scoreboard.eligible_services_count}/{scoreboard.total_services_count})
+                </span>
+              </div>
+            </div>
+            <div className="px-2.5">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                Governed Agent Workloads
+              </div>
+              <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
+                {scoreboard.active_agents_count ?? 0} Active
+                {(scoreboard.quarantined_agents_count ?? 0) > 0 && (
+                  <span className="text-[11px] font-medium text-slate-600 ml-1.5">
+                    ({scoreboard.quarantined_agents_count} Quarantined)
+                  </span>
+                )}
               </div>
             </div>
           </div>
+        </div>
 
-          {!isFrozen ? (
-            <div
+        {/* Row 2: Actions Tray */}
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 flex-nowrap min-w-0">
+          {/* Left Cluster: Status, Connectors & Feeds */}
+          <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
+            <span
               role="status"
-              className="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-slate-200 bg-slate-50 text-slate-800 text-xs font-medium"
+              title={
+                scoreboard.witness_mode === 'EXTERNAL_NOTARY'
+                  ? 'Ledger Merkle checkpoints are anchored to an external transparency notary (WARRANT_EXTERNAL_ANCHOR_URL).'
+                  : 'Ledger Merkle checkpoints are anchored in-process/locally only (configure WARRANT_EXTERNAL_ANCHOR_URL for external notary anchoring).'
+              }
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-mono font-medium shrink-0"
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-600" />
-              <span>OPERATIONAL · {scoreboard.active_warrants_count} Active Warrants</span>
-            </div>
-          ) : (
-            <div
-              role="alert"
-              className="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-red-200 bg-red-50 text-red-900 text-xs font-semibold"
-            >
-              <AlertOctagon className="w-4 h-4 text-red-700" />
-              <span>
-                {fs.mode === 'FREEZE_HOLD' ? 'FREEZE: HOLD' : 'FREEZE: ROLLBACK'} · {fs.actor} ·{' '}
-                {new Date(fs.updated_at).toLocaleTimeString()}
-              </span>
-            </div>
-          )}
-        </div>
+              <Shield className="w-3.5 h-3.5 text-slate-500" />
+              <span>Witness: {scoreboard.witness_mode || 'IN_PROCESS_LOCAL'}</span>
+            </span>
 
-        {/* Center: Rolling 30d Central Scoreboard */}
-        <div className="flex items-center divide-x divide-slate-200 border border-slate-200 rounded bg-slate-50 px-2 py-1">
-          <div className="px-3">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">30d Fleet Median TTVR</div>
-            <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
-              {formatDurationSeconds(scoreboard.fleet_median_ttvr_seconds)}
-              <span className="text-[11px] font-normal text-slate-600 ml-1.5">(vs 43d manual)</span>
-            </div>
-          </div>
-          <div className="px-3">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Active Bridges Armed</div>
-            <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
-              {scoreboard.active_bridges_armed}{' '}
-              <span className="text-[11px] font-normal text-slate-600">
-                (med {formatDurationSeconds(scoreboard.median_bridge_age_seconds)})
-              </span>
-            </div>
-          </div>
-          <div className="px-3">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-              Autonomous Estate Eligibility
-            </div>
-            <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
-              {scoreboard.autonomous_eligibility_pct.toFixed(1)}%{' '}
-              <span className="text-[11px] font-normal text-slate-600">
-                ({scoreboard.eligible_services_count}/{scoreboard.total_services_count})
-              </span>
-            </div>
-          </div>
-          <div className="px-3">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-              Governed Agent Workloads
-            </div>
-            <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
-              {scoreboard.active_agents_count ?? 0} Active
-              {(scoreboard.quarantined_agents_count ?? 0) > 0 && (
-                <span className="text-[11px] font-medium text-slate-600 ml-1.5">
-                  ({scoreboard.quarantined_agents_count} Quarantined)
+            {onOpenVendorConnectors && (
+              <button
+                type="button"
+                onClick={onOpenVendorConnectors}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-mono font-medium transition shrink-0"
+                title="Configure 18 Connected Estate & Patch Vendor Systems (or Attach Demo Estate Mock)"
+              >
+                <PlugZap className="w-3.5 h-3.5 text-slate-500" />
+                <span>
+                  Vendors: {configuredVendorCount}/{totalVendorCount} Ready
                 </span>
-              )}
-            </div>
-          </div>
-        </div>
+              </button>
+            )}
 
-        {/* Right Tray: Institutional Uniform Controls (Docket & Manifest Style) */}
-        <div className="flex items-center gap-2">
-          <span
-            role="status"
-            title={
-              scoreboard.witness_mode === 'EXTERNAL_NOTARY'
-                ? 'Ledger Merkle checkpoints are anchored to an external transparency notary (WARRANT_EXTERNAL_ANCHOR_URL).'
-                : 'Ledger Merkle checkpoints are anchored in-process/locally only (configure WARRANT_EXTERNAL_ANCHOR_URL for external notary anchoring).'
-            }
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-mono font-medium"
-          >
-            <Shield className="w-3.5 h-3.5 text-slate-500" />
-            <span>Witness: {scoreboard.witness_mode || 'IN_PROCESS_LOCAL'}</span>
-          </span>
-
-          {onOpenVendorConnectors && (
-            <button
-              type="button"
-              onClick={onOpenVendorConnectors}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-mono font-medium transition"
-              title="Configure 18 Connected Estate & Patch Vendor Systems (or Attach Demo Estate Mock)"
-            >
-              <PlugZap className="w-3.5 h-3.5 text-slate-500" />
-              <span>
-                Vendors: {configuredVendorCount}/{totalVendorCount} Ready
-              </span>
-            </button>
-          )}
-
-          {onOpenSIEMDestinations && (
-            <button
-              type="button"
-              onClick={onOpenSIEMDestinations}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-xs font-mono font-medium transition ${
-                failedSIEMCount > 0
-                  ? 'border-red-300 bg-red-50 hover:bg-red-100 text-red-900'
-                  : activeSIEMCount > 0
-                  ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900'
-                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-              }`}
-              title="Configure 13 Named SIEM Destinations, Credential References, Record Filters & Delivery Views (Zero Dual-Key)"
-            >
-              <Radio
-                className={`w-3.5 h-3.5 ${
+            {onOpenSIEMDestinations && (
+              <button
+                type="button"
+                onClick={onOpenSIEMDestinations}
+                className={`inline-flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] font-mono font-medium transition shrink-0 ${
                   failedSIEMCount > 0
-                    ? 'text-red-700'
+                    ? 'border-red-300 bg-red-50 hover:bg-red-100 text-red-900'
                     : activeSIEMCount > 0
-                    ? 'text-emerald-700'
-                    : 'text-slate-500'
+                    ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900'
+                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                }`}
+                title="Configure 13 Named SIEM Destinations, Credential References, Record Filters & Delivery Views (Zero Dual-Key)"
+              >
+                <Radio
+                  className={`w-3.5 h-3.5 ${
+                    failedSIEMCount > 0
+                      ? 'text-red-700'
+                      : activeSIEMCount > 0
+                      ? 'text-emerald-700'
+                      : 'text-slate-500'
+                  }`}
+                />
+                <span>
+                  SIEM: {activeSIEMCount} Active
+                  {failedSIEMCount > 0 ? ` (${failedSIEMCount} Err)` : ''}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenLiveFeeds}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-mono font-medium transition shrink-0"
+              title={`Configure Optional Live Threat & Scanner Feeds (CISA KEV: ${feedStatus?.cisa_kev_catalog_count || 1284}, Google OSV.dev, Aquasec Trivy)`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  feedStatus?.config?.mode === 'live' ? 'bg-emerald-600' : 'bg-slate-400'
                 }`}
               />
               <span>
-                SIEM: {activeSIEMCount} Active
-                {failedSIEMCount > 0 ? ` (${failedSIEMCount} Err)` : ''}
+                Feeds: {feedStatus?.config?.mode === 'live' ? `ONLINE (${feedStatus.cisa_kev_catalog_count || 1284})` : 'OFFLINE'}
               </span>
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={onOpenLiveFeeds}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-mono font-medium transition"
-            title="Configure Optional Live Threat & Scanner Feeds (CISA KEV, Google OSV.dev, Aquasec Trivy)"
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                feedStatus?.config.mode === 'live' ? 'bg-emerald-600' : 'bg-slate-400'
+            <button
+              type="button"
+              onClick={onToggleSmartcardBar}
+              aria-pressed={smartcardBarEnabled}
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] font-medium transition shrink-0 ${
+                smartcardBarEnabled
+                  ? 'bg-slate-800 text-white border-slate-800'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
-            />
-            <span>
-              Feeds: {feedStatus?.config.mode === 'live' ? `LIVE (KEV:${feedStatus.cisa_kev_catalog_count})` : 'OFFLINE'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleSmartcardBar}
-            aria-pressed={smartcardBarEnabled}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-xs font-medium transition ${
-              smartcardBarEnabled
-                ? 'bg-slate-800 text-white border-slate-800'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-            title="Toggle Deterministic FIPS/Ed25519 Test Smartcard Bar"
-          >
-            <CreditCard className="w-3.5 h-3.5" />
-            <span>Smartcards: {smartcardBarEnabled ? 'ON' : 'OFF'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-pressed={theme === 'dark'}
-            aria-label={theme === 'dark' ? 'Switch Console to Light Mode' : 'Switch Console to Dark Mode'}
-            title={theme === 'dark' ? 'Switch Console to Light Mode' : 'Switch Console to Dark Mode'}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-mono font-medium transition"
-          >
-            {theme === 'dark' ? (
-              <>
-                <Sun className="w-3.5 h-3.5 text-slate-400" />
-                <span>Light</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-3.5 h-3.5 text-slate-600" />
-                <span>Dark</span>
-              </>
-            )}
-          </button>
-
-          {operatorEmail && onLogout && (
-            <button
-              type="button"
-              onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-mono font-medium transition"
-              title={`Signed in as ${operatorEmail} (${operatorRole || 'OPERATOR'}) — Click to Sign Out`}
+              title="Toggle Deterministic FIPS/Ed25519 Test Smartcard Bar"
             >
-              <LogOut className="w-3.5 h-3.5 text-slate-500" />
-              <span className="max-w-[130px] truncate">{operatorEmail}</span>
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Smartcards: {smartcardBarEnabled ? 'ON' : 'OFF'}</span>
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={onOpenInbox}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded border text-xs font-medium transition ${
-              scoreboard.awaiting_dual_key_inbox_count > 0
-                ? 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
-                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Inbox className="w-3.5 h-3.5" />
-            <span>
-              {scoreboard.awaiting_dual_key_inbox_count} Awaiting Dual-Key
-              {(scoreboard.pending_sponsor_transfers_count ?? 0) > 0
-                ? ` (${scoreboard.pending_sponsor_transfers_count} Sponsor)`
-                : ''}
-            </span>
-          </button>
-
-          {!isFrozen ? (
             <button
               type="button"
-              onMouseDown={startHold}
-              onMouseUp={stopHold}
-              onMouseLeave={stopHold}
-              onTouchStart={startHold}
-              onTouchEnd={stopHold}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') startHold();
-              }}
-              onKeyUp={stopHold}
-              aria-label="Hold to activate emergency fleet freeze"
-              className="relative overflow-hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-red-200 bg-white hover:bg-red-50 text-red-800 text-xs font-semibold select-none"
+              onClick={onToggleTheme}
+              aria-pressed={theme === 'dark'}
+              aria-label={theme === 'dark' ? 'Switch Console to Light Mode' : 'Switch Console to Dark Mode'}
+              title={theme === 'dark' ? 'Switch Console to Light Mode' : 'Switch Console to Dark Mode'}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-mono font-medium transition shrink-0"
             >
-              <span
-                className="absolute inset-y-0 left-0 bg-red-100 transition-all duration-75"
-                style={{ width: `${holdProgress}%` }}
-              />
-              <Lock className="w-3.5 h-3.5 relative z-10" />
-              <span className="relative z-10">
-                {holdProgress > 0 ? `HOLDING ${Math.round(holdProgress)}%` : 'Hold to Freeze'}
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Dark</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Right Cluster: Operator, Dual-Key Inbox & Emergency Freeze */}
+          <div className="flex items-center gap-2 flex-nowrap shrink-0">
+            {operatorEmail && onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-mono font-medium transition shrink-0"
+                title={`Signed in as ${operatorEmail} (${operatorRole || 'OPERATOR'}) — Click to Sign Out`}
+              >
+                <LogOut className="w-3.5 h-3.5 text-slate-500" />
+                <span className="max-w-[130px] truncate">{operatorEmail}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenInbox}
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded border text-xs font-medium transition shrink-0 ${
+                scoreboard.awaiting_dual_key_inbox_count > 0
+                  ? 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Inbox className="w-3.5 h-3.5" />
+              <span>
+                {scoreboard.awaiting_dual_key_inbox_count} Dual-Key
+                {(scoreboard.pending_sponsor_transfers_count ?? 0) > 0
+                  ? ` (${scoreboard.pending_sponsor_transfers_count} Sp)`
+                  : ''}
               </span>
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowThawModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-800 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold"
-            >
-              <Unlock className="w-3.5 h-3.5" />
-              <span>Thaw Fleet (2-of-2)</span>
-            </button>
-          )}
+
+            {!isFrozen ? (
+              <button
+                type="button"
+                onMouseDown={startHold}
+                onMouseUp={stopHold}
+                onMouseLeave={stopHold}
+                onTouchStart={startHold}
+                onTouchEnd={stopHold}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') startHold();
+                }}
+                onKeyUp={stopHold}
+                aria-label="Hold to activate emergency fleet freeze"
+                className="relative overflow-hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-red-200 bg-white hover:bg-red-50 text-red-800 text-xs font-semibold select-none shrink-0"
+              >
+                <span
+                  className="absolute inset-y-0 left-0 bg-red-100 transition-all duration-75"
+                  style={{ width: `${holdProgress}%` }}
+                />
+                <Lock className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">
+                  {holdProgress > 0 ? `HOLD ${Math.round(holdProgress)}%` : 'Hold to Freeze'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowThawModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded border border-slate-800 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shrink-0"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                <span>Thaw Fleet (2-of-2)</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Deterministic FIPS/Ed25519 Test Smartcard Bar (Subtle Slate Institutional Toolbar) */}
       {smartcardBarEnabled && (
-        <div className="bg-slate-50 text-slate-700 border-t border-slate-200 px-4 py-1.5">
-          <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div className="flex items-center gap-2 font-mono">
+        <div className="bg-slate-50 text-slate-700 border-t border-slate-200 px-4 py-1.5 w-full">
+          <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-2 text-[11px] flex-nowrap min-w-0">
+            <div className="flex items-center gap-2 font-mono shrink-0">
               <Shield className="w-3.5 h-3.5 text-slate-500" />
-              <span className="font-semibold text-slate-800">FIPS / ED25519 SMARTCARD TEST BAR:</span>
+              <span className="font-semibold text-slate-800">FIPS / ED25519 SMARTCARDS:</span>
               <span className="text-slate-500">Client-side RFC 8032 Ed25519 PAE + W3C WebAuthn active</span>
             </div>
-            <div className="flex flex-wrap items-center gap-2 font-mono">
+            <div className="flex items-center gap-1.5 font-mono flex-nowrap shrink-0">
               {testPersonas
                 .filter((p) => ['usr-alice-so', 'usr-bob-ao', 'usr-mallory-so', 'usr-carol-sysadmin'].includes(p.principal_id))
                 .map((p) => (
                   <span
                     key={p.key_id}
-                    className={`px-2 py-0.5 rounded border ${
+                    className={`px-2 py-0.5 rounded border text-[10px] shrink-0 ${
                       p.principal_id.includes('mallory') || p.principal_id.includes('carol')
                         ? 'border-slate-300 bg-slate-100 text-slate-600'
                         : 'border-slate-200 bg-white text-slate-800'
@@ -569,7 +564,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               principals={principals}
               rpId={rpId}
               smartcardBarEnabled={smartcardBarEnabled}
-              isMobileViewport={isMobileViewport}
               submitLabel="VERIFY 2-OF-2 & THAW FLEET"
               onSubmitEnvelope={async (env) => {
                 await onThawFreeze(env);

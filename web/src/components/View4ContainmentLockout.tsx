@@ -208,18 +208,19 @@ export const View4ContainmentLockout: React.FC<View4ContainmentLockoutProps> = (
               <tbody className="divide-y divide-slate-200">
                 {visibleBridges.map((b) => {
                   const st = computeRipeningBridgeStyle(b.armed_at, b.sla_minutes, nowMs, b.status);
+                  const blocker = b.blocker_reason_code || '';
                   const isDrift =
                     b.status === 'REARMED_DRIFT' ||
-                    b.blocker_reason_code.includes('DRIFT');
+                    blocker.includes('DRIFT');
                   const isUnbound =
-                    b.blocker_reason_code === 'UNMAPPED_FINDING_REQUIRES_CLASS_BINDING' ||
-                    b.blocker_reason_code === 'NO_VALID_STANDING_WARRANT_FAIL_CLOSED';
+                    blocker === 'UNMAPPED_FINDING_REQUIRES_CLASS_BINDING' ||
+                    blocker === 'NO_VALID_STANDING_WARRANT_FAIL_CLOSED';
                   const isFourEyesPending =
-                    b.blocker_reason_code === 'FOUR_EYES_EXCEPTION_PENDING';
+                    blocker === 'FOUR_EYES_EXCEPTION_PENDING';
                   const isRetryableRollout =
-                    b.blocker_reason_code === 'AUTONOMOUS_CANARY_IN_PROGRESS' ||
-                    b.blocker_reason_code === 'CONTAINED_AWAITING_DISTRIBUTOR_DISPATCH' ||
-                    b.blocker_reason_code.startsWith('DISTRIBUTOR_');
+                    blocker === 'AUTONOMOUS_CANARY_IN_PROGRESS' ||
+                    blocker === 'CONTAINED_AWAITING_DISTRIBUTOR_DISPATCH' ||
+                    blocker.startsWith('DISTRIBUTOR_');
 
                   return (
                     <tr key={b.bridge_id} className="hover:bg-slate-50">

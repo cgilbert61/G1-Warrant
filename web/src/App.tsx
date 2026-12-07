@@ -41,7 +41,6 @@ export const App: React.FC = () => {
   const [showSIEMModal, setShowSIEMModal] = useState(false);
   const [flushingSIEMId, setFlushingSIEMId] = useState<string | null>(null);
   const [preferredProposeSource, setPreferredProposeSource] = useState('');
-  const [isMobileViewport, setIsMobileViewport] = useState(() => window.innerWidth < 1024);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [sseConnected, setSseConnected] = useState(false);
   const [automationToken, setAutomationToken] = useState<string>(
@@ -102,12 +101,6 @@ export const App: React.FC = () => {
     };
     return () => es.close();
   }, [isAuditorRoute, authPrincipal, loadBootstrap]);
-
-  useEffect(() => {
-    const onResize = () => setIsMobileViewport(window.innerWidth < 1024);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -271,7 +264,7 @@ export const App: React.FC = () => {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50">
+    <div className="min-h-screen flex flex-col bg-slate-50 w-full overflow-x-hidden">
       <CommandBar
         scoreboard={snapshot.scoreboard}
         feedStatus={snapshot.feed_status}
@@ -289,7 +282,6 @@ export const App: React.FC = () => {
         onOpenSIEMDestinations={() => setShowSIEMModal(true)}
         activeSIEMCount={(snapshot.siem_destinations || []).filter((d) => d.enabled).length}
         failedSIEMCount={(snapshot.siem_destinations || []).filter((d) => Boolean(d.last_error) || d.failed_count > 0).length}
-        isMobileViewport={isMobileViewport}
         onOpenInbox={() => setActiveView('VIEW2_WARRANTS')}
         onTriggerFreeze={async (mode, actor, reason) => {
           await postActionJSON(
@@ -308,9 +300,9 @@ export const App: React.FC = () => {
       />
 
       {/* Primary 5-View Institutional Clearinghouse Navigation */}
-      <nav aria-label="G1-Warrant Control Plane Views" className="bg-white border-b border-slate-200 px-4">
-        <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-2 overflow-x-auto">
-          <div className="flex items-center gap-1">
+      <nav aria-label="G1-Warrant Control Plane Views" className="bg-white border-b border-slate-200 px-4 w-full">
+        <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-2 flex-nowrap min-w-0">
+          <div className="flex items-center gap-1 shrink-0">
             {navItems.map((item) => {
               const active = activeView === item.key;
               return (
@@ -319,7 +311,7 @@ export const App: React.FC = () => {
                   type="button"
                   onClick={() => setActiveView(item.key)}
                   aria-current={active ? 'page' : undefined}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-bold whitespace-nowrap border-b-2 transition ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-bold whitespace-nowrap border-b-2 transition shrink-0 ${
                     active
                       ? 'border-slate-900 text-slate-900 bg-slate-50'
                       : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50/50'
@@ -345,11 +337,9 @@ export const App: React.FC = () => {
             })}
           </div>
 
-          <div className="hidden xl:flex items-center gap-2 text-[11px] font-mono text-slate-500 py-2 whitespace-nowrap shrink-0">
+          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 py-1.5 whitespace-nowrap shrink-0">
             <span className={`w-2 h-2 rounded-full ${sseConnected ? 'bg-emerald-600' : 'bg-amber-500'}`} />
-            <span>SSE: {sseConnected ? 'LIVE STREAM' : 'RECONNECTING'}</span>
-            <span>·</span>
-            <span>ZERO-LLM KERNEL</span>
+            <span>SSE: {sseConnected ? 'LIVE' : 'RECONNECTING'} · ZERO-LLM</span>
           </div>
         </div>
       </nav>
@@ -450,7 +440,6 @@ export const App: React.FC = () => {
             testPersonas={snapshot.test_personas}
             rpId={rpId}
             smartcardBarEnabled={smartcardBarEnabled}
-            isMobileViewport={isMobileViewport}
             onCreateWarrant={async (env) => {
               await postJSON('/api/v1/warrants', env);
             }}
@@ -708,13 +697,25 @@ export const App: React.FC = () => {
           onChangeAutomationToken={saveAutomationToken}
           onClose={() => setShowFeedsModal(false)}
           onSaveConfig={async (cfg) => {
-            await postActionJSON('/api/v1/feeds/config', cfg, 'FEED_MUTATION', {}, true);
+            const res = await postActionJSON('/api/v1/feeds/config', cfg, 'FEED_MUTATION', {}, true);
+            if (res && typeof res === 'object' && 'feed_status' in res) {
+              setSnapshot((prev) => (prev ? { ...prev, feed_status: (res as any).feed_status } : prev));
+            }
+            await loadBootstrap();
           }}
           onSyncKEV={async () => {
-            await postActionJSON('/api/v1/feeds/sync/kev', {}, 'FEED_MUTATION', {}, true);
+            const res = await postActionJSON('/api/v1/feeds/sync/kev', {}, 'FEED_MUTATION', {}, true);
+            if (res && typeof res === 'object' && 'feed_status' in res) {
+              setSnapshot((prev) => (prev ? { ...prev, feed_status: (res as any).feed_status } : prev));
+            }
+            await loadBootstrap();
           }}
           onSyncOSV={async () => {
-            await postActionJSON('/api/v1/feeds/sync/osv', {}, 'FEED_MUTATION', {}, true);
+            const res = await postActionJSON('/api/v1/feeds/sync/osv', {}, 'FEED_MUTATION', {}, true);
+            if (res && typeof res === 'object' && 'feed_status' in res) {
+              setSnapshot((prev) => (prev ? { ...prev, feed_status: (res as any).feed_status } : prev));
+            }
+            await loadBootstrap();
           }}
           onIngestOSV={async (osvId, serviceId) => {
             await postActionJSON(
@@ -724,6 +725,7 @@ export const App: React.FC = () => {
               {},
               true
             );
+            await loadBootstrap();
             setShowFeedsModal(false);
             setActiveView('VIEW1_RACE');
           }}
