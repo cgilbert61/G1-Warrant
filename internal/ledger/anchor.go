@@ -142,6 +142,7 @@ func (a *TransparencyAnchor) AnchorCheckpoint(ctx context.Context, store *db.Sto
 		"agent_lifecycle_row_count": aleRows,
 		"combined_merkle_root":      merkleRoot,
 		"anchored_at":               now.Format(time.RFC3339),
+		"signing_profile":           crypto.SigningProfileDual,
 	}
 	env, canonBytes, err := crypto.NewUnsignedEnvelope(PayloadTypeCheckpoint, payload)
 	if err != nil {

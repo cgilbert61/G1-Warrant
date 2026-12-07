@@ -379,6 +379,7 @@ func (e *Engine) MintOSCALAttestation(ctx context.Context, item *models.Remediat
 		},
 	}
 
+	oscalDoc["signing_profile"] = crypto.SigningProfileDual
 	env, _, err := crypto.NewUnsignedEnvelope(crypto.PayloadTypeAttestation, oscalDoc)
 	if err != nil {
 		return nil, err
@@ -476,22 +477,21 @@ func (e *Engine) MintOSCALAttestation(ctx context.Context, item *models.Remediat
 
 // VerifyAttestationEnvelope cryptographically verifies a minted N5 DSSE OSCAL envelope.
 func (e *Engine) VerifyAttestationEnvelope(env crypto.Envelope) error {
-	raw, err := env.DecodePayload()
-	if err != nil {
-		return err
+	_, err := e.VerifyAttestationEnvelopeWithPolicy(env, false)
+	return err
+}
+
+// VerifyAttestationEnvelopeWithPolicy verifies a DSSE envelope with optional requireDual policy,
+// returning the explicit signature_basis (dual-verified, single-verified, or failure code).
+func (e *Engine) VerifyAttestationEnvelopeWithPolicy(env crypto.Envelope, requireDual bool) (crypto.DualVerifyResult, error) {
+	var resolver crypto.KeyResolver
+	if ds, ok := e.signer.(crypto.DualEnvelopeSigner); ok && ds.DualKeyResolver() != nil {
+		resolver = ds.DualKeyResolver()
+	} else {
+		kpk := e.signer.PublicKey()
+		resolver = crypto.MapKeyResolver{kpk.KeyID: &kpk}
 	}
-	canon, err := crypto.CanonicalizeJSON(raw)
-	if err != nil {
-		return err
-	}
-	if string(canon) != string(raw) {
-		return fmt.Errorf("OSCAL payload is not RFC 8785 JCS canonical")
-	}
-	if len(env.Signatures) == 0 {
-		return fmt.Errorf("missing kernel attestation signature")
-	}
-	kernelPK := e.signer.PublicKey()
-	return crypto.VerifySingleSignature(env.PayloadType, raw, env.Signatures[0], &kernelPK, crypto.DefaultWebAuthnConfig())
+	return crypto.VerifyEnvelopeWithPolicy(&env, resolver, crypto.DefaultWebAuthnConfig(), requireDual)
 }
 
 // MintScopedAuditorToken generates a read-only, time-bounded cryptographic bearer token

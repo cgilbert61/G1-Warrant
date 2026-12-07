@@ -264,6 +264,11 @@ func VerifySingleSignature(payloadType string, rawPayload []byte, sig Signature,
 			return fmt.Errorf("ecdsa p256 signature verification failed for key %s", pk.KeyID)
 		}
 		return nil
+	case AlgMLDSA65:
+		if !VerifyMLDSA65Signature(pk.PublicKeyBytes, pae, sigBytes) {
+			return fmt.Errorf("ml-dsa-65 signature verification failed for key %s", pk.KeyID)
+		}
+		return nil
 	default:
 		return fmt.Errorf("unsupported signature algorithm %q", sig.Alg)
 	}

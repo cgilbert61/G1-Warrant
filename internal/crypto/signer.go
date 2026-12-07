@@ -15,7 +15,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
 
 // EnvelopeSigner abstracts cryptographic signing for the G1-Warrant Attestation Kernel
@@ -50,15 +53,19 @@ func IsLiveOrKubernetesPosture(getenv func(string) string) bool {
 	return false
 }
 
-// MemoryEd25519Signer implements EnvelopeSigner using an in-memory Ed25519 key
-// (generated ephemerally at boot or derived in explicitly flagged local dev environments).
+// MemoryEd25519Signer implements EnvelopeSigner and DualEnvelopeSigner using an in-memory
+// Ed25519 + ML-DSA-65 (FIPS 204) dual keypair with overlapping rotation support.
 type MemoryEd25519Signer struct {
-	pub  PrincipalKey
-	priv ed25519.PrivateKey
-	mode string
+	mu       sync.RWMutex
+	pub      PrincipalKey
+	priv     ed25519.PrivateKey
+	pqPub    PrincipalKey
+	pqPriv   *mldsa65.PrivateKey
+	resolver *RotatingKeyResolver
+	mode     string
 }
 
-// NewEphemeralEd25519Signer generates a fresh random Ed25519 kernel keypair in memory.
+// NewEphemeralEd25519Signer generates a fresh random Ed25519 + ML-DSA-65 dual kernel keypair in memory.
 func NewEphemeralEd25519Signer() (*MemoryEd25519Signer, error) {
 	pubBytes, privBytes, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -75,23 +82,45 @@ func NewEphemeralEd25519Signer() (*MemoryEd25519Signer, error) {
 		PublicKeyBytes: pubBytes,
 		KeyFingerprint: fp,
 	}
-	return &MemoryEd25519Signer{pub: pk, priv: privBytes, mode: "EPHEMERAL_MEMORY_ED25519"}, nil
+	pqPub, pqPriv, err := GenerateMLDSA65KernelKey()
+	if err != nil {
+		return nil, err
+	}
+	return &MemoryEd25519Signer{
+		pub:      pk,
+		priv:     privBytes,
+		pqPub:    pqPub,
+		pqPriv:   pqPriv,
+		resolver: NewRotatingKeyResolver(pk, pqPub),
+		mode:     "EPHEMERAL_MEMORY_ED25519",
+	}, nil
 }
 
-// NewSeededDevEd25519Signer creates a deterministic Ed25519 signer strictly for local CI/sandbox reproducibility.
+// NewSeededDevEd25519Signer creates a deterministic Ed25519 + ML-DSA-65 dual signer strictly for local CI/sandbox reproducibility.
 func NewSeededDevEd25519Signer(seed string) *MemoryEd25519Signer {
 	pk, priv := KernelKeypair(seed)
-	return &MemoryEd25519Signer{pub: pk, priv: priv, mode: "DEV_SEEDED_MEMORY_ED25519"}
+	pqPub, pqPriv := SeededMLDSA65KernelKey(seed)
+	return &MemoryEd25519Signer{
+		pub:      pk,
+		priv:     priv,
+		pqPub:    pqPub,
+		pqPriv:   pqPriv,
+		resolver: NewRotatingKeyResolver(pk, pqPub),
+		mode:     "DEV_SEEDED_MEMORY_ED25519",
+	}
 }
 
-// LoadOrCreateFileEd25519Signer loads an existing 0600 local kernel Ed25519 keypair from path
+// LoadOrCreateFileEd25519Signer loads an existing 0600 local kernel dual keypair (Ed25519 + ML-DSA-65) from path
 // or generates and atomically persists a new one on first boot so non-KMS Docker restarts retain seq_no=1.
 // Enforces 0600 file permissions on POSIX filesystems while remaining NTFS-safe on Windows.
 func LoadOrCreateFileEd25519Signer(path string) (*MemoryEd25519Signer, error) {
 	type persistedKernelKey struct {
-		KeyID         string `json:"key_id"`
-		PublicKeyB64  string `json:"public_key_b64"`
-		PrivateKeyB64 string `json:"private_key_b64"`
+		KeyID              string `json:"key_id"`
+		PublicKeyB64       string `json:"public_key_b64"`
+		PrivateKeyB64      string `json:"private_key_b64"`
+		MLDSAKeyID         string `json:"mldsa_key_id,omitempty"`
+		MLDSAPublicKeyB64  string `json:"mldsa_public_key_b64,omitempty"`
+		MLDSAPrivateKeyB64 string `json:"mldsa_private_key_b64,omitempty"`
 	}
 	if raw, err := os.ReadFile(path); err == nil && len(bytes.TrimSpace(raw)) > 0 {
 		if runtime.GOOS != "windows" {
@@ -114,19 +143,57 @@ func LoadOrCreateFileEd25519Signer(path string) (*MemoryEd25519Signer, error) {
 		if keyID == "" {
 			keyID = "kernel-ed25519-" + fp[:12]
 		}
+		edPK := PrincipalKey{
+			PrincipalID:    "sys-warrantd-kernel",
+			Email:          "kernel-seal@g1163rt.sec",
+			DisplayName:    "G1-Warrant Sealed Local Kernel Key",
+			Role:           RoleAttestationKernel,
+			KeyID:          keyID,
+			Alg:            AlgEd25519,
+			PublicKeyBytes: pubBytes,
+			KeyFingerprint: fp,
+		}
+		var pqPK PrincipalKey
+		var pqPriv *mldsa65.PrivateKey
+		if saved.MLDSAPrivateKeyB64 != "" {
+			pqPrivBytes, decErr := DecodeBase64Any(saved.MLDSAPrivateKeyB64)
+			if decErr == nil {
+				var sk mldsa65.PrivateKey
+				if sk.UnmarshalBinary(pqPrivBytes) == nil {
+					pqPriv = &sk
+					pk := sk.Public().(*mldsa65.PublicKey)
+					pqPubBytes, _ := pk.MarshalBinary()
+					pqFP := SHA256Hex(pqPubBytes)
+					pqKID := strings.TrimSpace(saved.MLDSAKeyID)
+					if pqKID == "" {
+						pqKID = "kernel-mldsa65-" + pqFP[:12]
+					}
+					pqPK = PrincipalKey{
+						PrincipalID:    "sys-warrantd-kernel",
+						Email:          "kernel-seal@g1163rt.sec",
+						DisplayName:    "G1-Warrant Sealed Local Kernel ML-DSA-65 Key",
+						Role:           RoleAttestationKernel,
+						KeyID:          pqKID,
+						Alg:            AlgMLDSA65,
+						PublicKeyBytes: pqPubBytes,
+						KeyFingerprint: pqFP,
+					}
+				}
+			}
+		}
+		if pqPriv == nil {
+			pqPK, pqPriv, err = GenerateMLDSA65KernelKey()
+			if err != nil {
+				return nil, err
+			}
+		}
 		return &MemoryEd25519Signer{
-			pub: PrincipalKey{
-				PrincipalID:    "sys-warrantd-kernel",
-				Email:          "kernel-seal@g1163rt.sec",
-				DisplayName:    "G1-Warrant Sealed Local Kernel Key",
-				Role:           RoleAttestationKernel,
-				KeyID:          keyID,
-				Alg:            AlgEd25519,
-				PublicKeyBytes: pubBytes,
-				KeyFingerprint: fp,
-			},
-			priv: ed25519.PrivateKey(privBytes),
-			mode: "PERSISTED_LOCAL_ED25519",
+			pub:      edPK,
+			priv:     ed25519.PrivateKey(privBytes),
+			pqPub:    pqPK,
+			pqPriv:   pqPriv,
+			resolver: NewRotatingKeyResolver(edPK, pqPK),
+			mode:     "PERSISTED_LOCAL_ED25519",
 		}, nil
 	}
 
@@ -138,10 +205,17 @@ func LoadOrCreateFileEd25519Signer(path string) (*MemoryEd25519Signer, error) {
 	if mkErr := os.MkdirAll(filepath.Dir(path), 0o700); mkErr != nil {
 		return nil, fmt.Errorf("mkdir kernel key dir: %w", mkErr)
 	}
+	pqPrivRaw, err := m.pqPriv.MarshalBinary()
+	if err != nil {
+		return nil, err
+	}
 	b, err := json.MarshalIndent(persistedKernelKey{
-		KeyID:         m.pub.KeyID,
-		PublicKeyB64:  base64.StdEncoding.EncodeToString(m.pub.PublicKeyBytes),
-		PrivateKeyB64: base64.StdEncoding.EncodeToString(m.priv),
+		KeyID:              m.pub.KeyID,
+		PublicKeyB64:       base64.StdEncoding.EncodeToString(m.pub.PublicKeyBytes),
+		PrivateKeyB64:      base64.StdEncoding.EncodeToString(m.priv),
+		MLDSAKeyID:         m.pqPub.KeyID,
+		MLDSAPublicKeyB64:  base64.StdEncoding.EncodeToString(m.pqPub.PublicKeyBytes),
+		MLDSAPrivateKeyB64: base64.StdEncoding.EncodeToString(pqPrivRaw),
 	}, "", "  ")
 	if err != nil {
 		return nil, err
@@ -168,7 +242,58 @@ func LoadOrCreateFileEd25519Signer(path string) (*MemoryEd25519Signer, error) {
 }
 
 func (m *MemoryEd25519Signer) PublicKey() PrincipalKey {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return m.pub
+}
+
+func (m *MemoryEd25519Signer) MLDSAPublicKey() PrincipalKey {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.pqPub
+}
+
+func (m *MemoryEd25519Signer) DualKeyResolver() KeyResolver {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.resolver
+}
+
+func (m *MemoryEd25519Signer) RotateDual() (oldEdKeyID, newEdKeyID, oldPQKeyID, newPQKeyID string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	oldEdKeyID = m.pub.KeyID
+	oldPQKeyID = m.pqPub.KeyID
+
+	pubBytes, privBytes, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	fp := SHA256Hex(pubBytes)
+	newEd := PrincipalKey{
+		PrincipalID:    m.pub.PrincipalID,
+		Email:          m.pub.Email,
+		DisplayName:    m.pub.DisplayName,
+		Role:           m.pub.Role,
+		KeyID:          "kernel-ed25519-" + fp[:12],
+		Alg:            AlgEd25519,
+		PublicKeyBytes: pubBytes,
+		KeyFingerprint: fp,
+	}
+	newPQ, newPQPriv, err := GenerateMLDSA65KernelKey()
+	if err != nil {
+		return "", "", "", "", err
+	}
+	m.pub = newEd
+	m.priv = privBytes
+	m.pqPub = newPQ
+	m.pqPriv = newPQPriv
+	if m.resolver == nil {
+		m.resolver = NewRotatingKeyResolver()
+	}
+	m.resolver.Add(newEd)
+	m.resolver.Add(newPQ)
+	return oldEdKeyID, newEd.KeyID, oldPQKeyID, newPQ.KeyID, nil
 }
 
 func (m *MemoryEd25519Signer) BackendMode() string {
@@ -176,17 +301,34 @@ func (m *MemoryEd25519Signer) BackendMode() string {
 }
 
 func (m *MemoryEd25519Signer) SignEnvelope(_ context.Context, slot int, env *Envelope) error {
-	if IsForbiddenLegacyPublicSeedKey(m.pub.PublicKeyBytes) {
-		return fmt.Errorf("FORBIDDEN_LEGACY_PUBLIC_SEED_KEY: signer %s uses revoked public-string seed", m.pub.KeyID)
+	m.mu.RLock()
+	edPub, edPriv := m.pub, m.priv
+	pqPub, pqPriv := m.pqPub, m.pqPriv
+	m.mu.RUnlock()
+	if IsForbiddenLegacyPublicSeedKey(edPub.PublicKeyBytes) {
+		return fmt.Errorf("FORBIDDEN_LEGACY_PUBLIC_SEED_KEY: signer %s uses revoked public-string seed", edPub.KeyID)
 	}
-	return env.SignEd25519(slot, m.pub, m.priv)
+	if err := env.SignEd25519(slot, edPub, edPriv); err != nil {
+		return err
+	}
+	if pqPriv != nil {
+		if raw, err := env.DecodePayload(); err == nil && ExtractSigningProfile(raw) == SigningProfileDual {
+			if err := env.SignMLDSA65(slot, pqPub, pqPriv); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (m *MemoryEd25519Signer) SignBytes(_ context.Context, msg []byte) ([]byte, error) {
-	if IsForbiddenLegacyPublicSeedKey(m.pub.PublicKeyBytes) {
-		return nil, fmt.Errorf("FORBIDDEN_LEGACY_PUBLIC_SEED_KEY: signer %s uses revoked public-string seed", m.pub.KeyID)
+	m.mu.RLock()
+	edPub, edPriv := m.pub, m.priv
+	m.mu.RUnlock()
+	if IsForbiddenLegacyPublicSeedKey(edPub.PublicKeyBytes) {
+		return nil, fmt.Errorf("FORBIDDEN_LEGACY_PUBLIC_SEED_KEY: signer %s uses revoked public-string seed", edPub.KeyID)
 	}
-	return ed25519.Sign(m.priv, msg), nil
+	return ed25519.Sign(edPriv, msg), nil
 }
 
 // RemoteKMSSigner delegates DSSEv1 PAE or canonical byte signing over HTTPS to an external KMS / HSM signing service
