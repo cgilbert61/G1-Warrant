@@ -206,14 +206,22 @@ flowchart LR
 
 ---
 
-## Quick Start (Zero Host Toolchains Required)
+## Quick Start (Zero Host Toolchains Required — Empty CVE DB Auto-Populates on Boot)
+
+Cloning from GitHub ships **zero pre-baked CVE database files**: PostgreSQL starts completely empty (`0` CVEs) and automatically downloads the full US Gov **CISA KEV** catalog, **Google OSV.dev** SBOM advisories, and live **`aquasec/trivy`** container `SARIF 2.1.0` scans on first boot:
 
 ```bash
-# Option A — Interactive Evaluation Sandbox (seeds 6 workloads, sandbox PIV personas, Standing Warrants & Console drills)
-docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d
+# Default — Clean CVE DB + Automatic Live CISA KEV, Google OSV.dev & Trivy Download
+# Linux / macOS:
+make up
 
-# Option B — Clean-Room AC-5 Mode (6 simulator workloads seeded; 0 demo signers/warrants; one-shot genesis token)
-WARRANT_BOOTSTRAP_ADMIN_TOKEN="$(openssl rand -hex 24)" docker compose up --build -d
+# Windows PowerShell (or without GNU make):
+python scripts/init_env.py
+docker compose up --build -d
+
+# Optional Air-Gapped Offline Sandbox (disables live internet downloads; seeds offline PIV test personas & drills):
+python scripts/init_env.py
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d
 
 # Open the embedded 5-View G1-Warrant Console (W3C WebAuthn localhost enabled)
 #   -> http://localhost:8080
