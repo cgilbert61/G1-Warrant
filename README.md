@@ -118,6 +118,18 @@ Enforces PBKDF2-HMAC-SHA256 authentication paired with RFC 6238 TOTP or Push MFA
 ### 1. 5-Stage Autonomous Race Pipeline, Scanner Intake, CVE DB Explorer & Light/Dark Mode
 Real-time visibility across `01 INTAKE & REPRO` → `02 BRIDGED / CONTAINED` → `03 SHADOW & CANARY` → `04 VERIFYING & LOCKING` → `05 ATTESTED & CLOSED`, featuring uncapped automatic startup feeds (`CISA KEV`, `Google OSV.dev`, `Aquasec Trivy`), `WN-7` scanner intake (`SARIF`, `Qualys`, `Tenable`, `Rapid7` — auto-authenticated in MFA Console sessions; `X-Warrant-Intake-Token` for headless scanners), the **PostgreSQL CVE Database Explorer & 9-Table Relational Record Drill-Down (`CVE DB`)**, execution trace drawers, high-contrast Light/Dark mode themes, instant safety rollbacks, drift re-arm counters, and deterministic fleet drills. See the complete stage-by-stage gate and unparking guide in [`docs/race_pipeline_walkthrough.md`](docs/race_pipeline_walkthrough.md).
 
+> **Containment Bridge SLA & Ripening Color Legend (`02 BRIDGED / CONTAINED` & View 4):**
+> Every Stage `02` containment shield carries a **governance convergence SLA** (`60m` default for unbound/CVE intakes, `15m` for secret rotations, or `sla_bridge_minutes` signed inside the governing `2-of-2` Standing Warrant). **Exceeding 100% SLA never drops the shield fail-open**—containment stays armed indefinitely until a verified patch and permanent Admission Lockout land in Stage `04`, while shifting badge color (with high-contrast `#020617` black text in both Light and Dark modes) to surface ripening temporary shields:
+>
+> | Elapsed SLA / Status | Badge Label | Visual Color | Operational Meaning |
+> | :--- | :--- | :--- | :--- |
+> | **`0% – 39%` SLA** | `SHIELD ARMED` | **Neutral Slate** (`#e2e8f0`) | Freshly quarantined workload within normal autonomous proving or review window. |
+> | **`40% – 69%` SLA** | `AGING CONTAINMENT` | **Neutral Slate** (`#e2e8f0`) | Active quarantine holding while awaiting warrant binding, CAB review, or upstream fix. |
+> | **`70% – 94%` SLA** | `SLA >= 70% ELAPSED` | **Amber Warning** (`#fef3c7`) | Increments **`Ripening Bridges (>=70% SLA)`** to alert SecOps before SLA breach. |
+> | **`>= 95%` SLA** | `SLA BREACH IMMINENT` | **Crimson Alert** (`#fee2e2`) | Temporary shield has reached/exceeded its target patch-closure SLA; shield remains armed. |
+> | **`REARMED_DRIFT`** | `RE-ARMED ON DRIFT` | **Crimson Alert** (`#fee2e2`) | Post-closure runtime drift detected (`N3`); containment re-armed in sub-second time. |
+> | **`RETIRED`** | `RETIRED AFTER LOCKOUT` | **Muted Slate** (View 4) | Temporary shield retired *only* after `100%` patched digest sweep + Admission Lockout. |
+
 ![G1-Warrant Race Pipeline Demo](docs/assets/screenshots/G1-Warrant-Race-Pipeline-Demo.gif)
 
 ### 2. Warrant Desk, 18-Vendor Estate Configurator & Server-to-Twin Selection (`N1` · `v1.4.1`)

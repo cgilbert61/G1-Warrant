@@ -65,6 +65,22 @@ flowchart LR
 5. **`N2` Pre-Rollout Stateless & Readiness Gate (`policies/gate_eligibility.rego`):**
    - Evaluates the 5-Gate Estate Readiness Scorecard (`TIER_1_FULL_AUTONOMOUS`, `TIER_2_GUARDED_CANARY`, or `TIER_3_CONTAIN_AND_CAB`) and checks that the patch introduces **`0` DDL migrations, `0` ORM model mutations, and `0` wire-serialization breaks**.
 
+### Containment Bridge SLA & Ripening Color Progression (`02 BRIDGED / CONTAINED` & View 4)
+
+Every Stage `02` card displays an elapsed **Containment Bridge SLA** bar (`60m` default for CVE intakes, `15m` for secret exposures, or `sla_bridge_minutes` configured inside the governing `2-of-2` Standing Warrant):
+
+- **Fail-Closed SLA Semantics (Never Auto-Expires):** The SLA measures how long a workload has been relying on a *temporary* network/L7 containment shield without permanent patch closure. **Reaching or exceeding `100%` SLA never disarms the shield**—containment stays actively enforced until Stage `04` verifies live fleet convergence and locks out the vulnerable digest.
+- **Deterministic Ripening Color Thresholds (`computeRipeningBridgeStyle` in `web/src/lib/templates.ts`):**
+
+| Elapsed % of SLA / State | Card Status Box Label | Box Color (Light & Dark Mode) | Meaning & Strip Escalation |
+| :--- | :--- | :--- | :--- |
+| **`0% – 39%` SLA** | `SHIELD ARMED` | **Neutral Slate** (`#e2e8f0`, black text) | Newly armed containment bridge within initial autonomous proving or triage window. |
+| **`40% – 69%` SLA** | `AGING CONTAINMENT` | **Neutral Slate** (`#e2e8f0`, black text) | Containment holding steady while parked on a warrant, Four-Eyes review, or vendor patch. |
+| **`70% – 94%` SLA** | `SLA >= 70% ELAPSED` | **Amber Warning** (`#fef3c7`, black text) | Increments the top **`Ripening Bridges (>=70% SLA)`** strip counter to flag aging temporary shields. |
+| **`>= 95%` SLA** | `SLA BREACH IMMINENT` | **Crimson Alert** (`#fee2e2`, black text) | Temporary bridge has reached/exceeded its target closure SLA; shield stays armed fail-closed. |
+| **`REARMED_DRIFT`** | `RE-ARMED ON DRIFT` | **Crimson Alert** (`#fee2e2`, black text) | `N3` detected runtime digest/process drift after closure and re-armed containment immediately. |
+| **`RETIRED`** | `RETIRED AFTER LOCKOUT` | **Muted Slate** (View 4 table) | Temporary bridge retired after `100%` patched pod sweep and permanent Admission Lockout. |
+
 ### Why Items Stay Parked in `02` & How to Advance Them to `03`
 
 | `BlockerCode` / State on Card | Why It Stopped (Fail-Closed) | How to Advance It to Stage `03` |
