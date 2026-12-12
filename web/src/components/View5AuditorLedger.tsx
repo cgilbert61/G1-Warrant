@@ -63,7 +63,11 @@ export const View5AuditorLedger: React.FC<View5AuditorLedgerProps> = ({
   const filteredAttestations = attestations.filter((a) => {
     if (kevOnly && !a.is_kev) return false;
     if (!filterText) return true;
-    const q = filterText.toLowerCase();
+    const q = filterText
+      .replace(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\u00AD\uFE58\uFE63\uFF0D]/g, '-')
+      .replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, '')
+      .trim()
+      .toLowerCase();
     return (
       (a.cve_id || '').toLowerCase().includes(q) ||
       (a.service_id || '').toLowerCase().includes(q) ||

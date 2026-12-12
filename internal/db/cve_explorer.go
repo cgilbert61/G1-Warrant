@@ -3,12 +3,51 @@ package db
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/cgilbert61/G1-Warrant/internal/models"
 	"github.com/jackc/pgx/v5"
 )
+
+var reEmbeddedCVEOrAdvisory = regexp.MustCompile(`(?i)\b((?:CVE-\d{4}-\d{4,8})|(?:GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4})|(?:GO-\d{4}-\d{4,6})|(?:PYSEC-\d{4}-\d{2,6})|(?:RUSTSEC-\d{4}-\d{4,6}))\b`)
+
+// NormalizeCVEQuery normalizes pasted CVE / advisory search strings from PDFs, web advisories, Word docs, and CISA bulletins:
+//   - Replaces all Unicode hyphen/dash variants (U+2010, U+2011 non-breaking hyphen '‑', U+2012, U+2013 en-dash '–',
+//     U+2014 em-dash '—', U+2015, U+2212 minus '−', U+00AD soft hyphen, U+FE58, U+FE63, U+FF0D) with ASCII '-'.
+//   - Strips zero-width / BOM runes (U+200B..U+200D, U+2060, U+FEFF) and collapses non-breaking/irregular whitespace.
+//   - If the input contains an embedded CVE/GHSA/GO identifier alongside pasted title prose (e.g. "CVE‑2026‑150705 (Title):"),
+//     extracts the canonical identifier so SQL LIKE and drill-down lookups match immediately.
+func NormalizeCVEQuery(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range raw {
+		switch r {
+		case '\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212', '\u00AD', '\uFE58', '\uFE63', '\uFF0D':
+			b.WriteByte('-')
+		case '\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF':
+			// drop zero-width characters
+		case '\u00A0':
+			b.WriteByte(' ')
+		default:
+			if unicode.IsSpace(r) {
+				b.WriteByte(' ')
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	cleaned := strings.TrimSpace(strings.Join(strings.Fields(b.String()), " "))
+	if m := reEmbeddedCVEOrAdvisory.FindString(cleaned); m != "" {
+		return m
+	}
+	return strings.Trim(cleaned, ":;,()[]\"'")
+}
 
 // CISAKEVDBRow represents a raw PostgreSQL row from cisa_kev_catalog enriched with active pipeline match metadata.
 type CISAKEVDBRow struct {
@@ -123,7 +162,8 @@ func (s *Store) SearchCISAKEVCatalog(
 	if offset < 0 {
 		offset = 0
 	}
-	q := "%" + strings.ToLower(strings.TrimSpace(query)) + "%"
+	normQuery := NormalizeCVEQuery(query)
+	q := "%" + strings.ToLower(normQuery) + "%"
 	cveSvcs := s.buildPipelineCVEServiceMap(ctx)
 
 	rows, err := s.pool.Query(ctx, `
@@ -168,7 +208,8 @@ func (s *Store) SearchCISAKEVCatalog(
 
 // SearchOSVAdvisoriesDB queries all rows in osv_advisories with optional search and KEV filter.
 func (s *Store) SearchOSVAdvisoriesDB(ctx context.Context, query string, kevOnly bool) ([]OSVAdvisoryDBRow, error) {
-	q := "%" + strings.ToLower(strings.TrimSpace(query)) + "%"
+	normQuery := NormalizeCVEQuery(query)
+	q := "%" + strings.ToLower(normQuery) + "%"
 	cveSvcs := s.buildPipelineCVEServiceMap(ctx)
 
 	rows, err := s.pool.Query(ctx, `
@@ -205,7 +246,7 @@ func (s *Store) SearchOSVAdvisoriesDB(ctx context.Context, query string, kevOnly
 
 // InspectCVERecordDrilldown loads the complete relational PostgreSQL record graph across all tables for a CVE or OSV ID.
 func (s *Store) InspectCVERecordDrilldown(ctx context.Context, rawID string) (*CVEDatabaseDrilldown, error) {
-	id := strings.TrimSpace(rawID)
+	id := NormalizeCVEQuery(rawID)
 	upperID := strings.ToUpper(id)
 	resolvedCVE := upperID
 

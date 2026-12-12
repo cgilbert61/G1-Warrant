@@ -22,6 +22,31 @@ import type {
 } from '../types';
 import { shortHash } from '../lib/templates';
 
+/**
+ * Normalizes Unicode hyphens/dashes (e.g. U+2011 non-breaking hyphen '‑' in 'CVE‑2026‑150705',
+ * en-dash '–', em-dash '—', minus '−', soft hyphen) and zero-width / non-breaking spaces to clean ASCII.
+ */
+export function normalizeUnicodeDashesInline(raw: string): string {
+  return raw
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\u00AD\uFE58\uFE63\uFF0D]/g, '-')
+    .replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ');
+}
+
+export function extractCanonicalCVEOrQuery(raw: string): string {
+  const cleaned = normalizeUnicodeDashesInline(raw).trim().replace(/\s+/g, ' ');
+  const m = cleaned.match(
+    /\b((?:CVE-\d{4}-\d{4,8})|(?:GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4})|(?:GO-\d{4}-\d{4,6})|(?:PYSEC-\d{4}-\d{2,6})|(?:RUSTSEC-\d{4}-\d{4,6}))\b/i
+  );
+  if (m) {
+    return m[1].toUpperCase();
+  }
+  return cleaned.replace(/^[:;,()[\]"']+|[:;,()[\]"']+$/g, '');
+}
+
+const RE_DIRECT_ADVISORY_ID =
+  /^((?:CVE-\d{4}-\d{4,8})|(?:GHSA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})|(?:GO-\d{4}-\d{4,6})|(?:PYSEC-\d{4}-\d{2,6})|(?:RUSTSEC-\d{4}-\d{4,6}))$/i;
+
 interface CISAKEVDBRow {
   cve_id: string;
   cwe_id: string;
@@ -75,13 +100,13 @@ interface CVEDatabaseModalProps {
   onClose: () => void;
 }
 
-type DBTab = 'pipeline' | 'osv' | 'kev';
+type DBTab = 'all' | 'pipeline' | 'osv' | 'kev';
 
 export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
   initialDrilldownId = null,
   onClose,
 }) => {
-  const [tab, setTab] = useState<DBTab>('pipeline');
+  const [tab, setTab] = useState<DBTab>('all');
   const [search, setSearch] = useState('');
   const [kevOnly, setKevOnly] = useState(false);
   const [ransomwareOnly, setRansomwareOnly] = useState(false);
@@ -90,19 +115,26 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
   const limit = 100;
 
   const [summary, setSummary] = useState<CVEDatabaseSummary | null>(null);
+  const [normalizedQuery, setNormalizedQuery] = useState('');
   const [totalRows, setTotalRows] = useState(0);
+  const [kevTotalRows, setKevTotalRows] = useState(0);
   const [pipelineRows, setPipelineRows] = useState<RemediationItem[]>([]);
   const [osvRows, setOsvRows] = useState<OSVAdvisoryDBRow[]>([]);
   const [kevRows, setKevRows] = useState<CISAKEVDBRow[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
 
-  const [selectedID, setSelectedID] = useState<string | null>(initialDrilldownId);
+  const [selectedID, setSelectedID] = useState<string | null>(
+    initialDrilldownId ? extractCanonicalCVEOrQuery(initialDrilldownId) : null
+  );
   const [drilldown, setDrilldown] = useState<CVEDatabaseDrilldown | null>(null);
   const [loadingDrill, setLoadingDrill] = useState(false);
   const [drillError, setDrillError] = useState<string | null>(null);
   const [showRawJSON, setShowRawJSON] = useState(false);
   const [expandedBridgeID, setExpandedBridgeID] = useState<string | null>(null);
+
+  const effectiveSearch = extractCanonicalCVEOrQuery(search);
+  const directCandidateID = RE_DIRECT_ADVISORY_ID.test(effectiveSearch) ? effectiveSearch.toUpperCase() : null;
 
   const loadList = useCallback(async () => {
     setLoadingList(true);
@@ -110,7 +142,7 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
     try {
       const params = new URLSearchParams();
       params.set('tab', tab);
-      if (search.trim()) params.set('q', search.trim());
+      if (effectiveSearch) params.set('q', effectiveSearch);
       if (kevOnly) params.set('kev_only', 'true');
       if (ransomwareOnly) params.set('ransomware_only', 'true');
       if (inPipelineOnly) params.set('in_pipeline_only', 'true');
@@ -125,23 +157,34 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
       }
       const data = await res.json();
       setSummary(data.summary || null);
+      setNormalizedQuery(data.normalized_query || effectiveSearch);
       setTotalRows(data.total || 0);
-      if (tab === 'pipeline') setPipelineRows(data.pipeline_rows || []);
-      if (tab === 'osv') setOsvRows(data.osv_rows || []);
-      if (tab === 'kev') setKevRows(data.kev_rows || []);
+      if (tab === 'all') {
+        setPipelineRows(data.pipeline_rows || []);
+        setOsvRows(data.osv_rows || []);
+        setKevRows(data.kev_rows || []);
+        setKevTotalRows(data.kev_total || 0);
+      } else if (tab === 'pipeline') {
+        setPipelineRows(data.pipeline_rows || []);
+      } else if (tab === 'osv') {
+        setOsvRows(data.osv_rows || []);
+      } else if (tab === 'kev') {
+        setKevRows(data.kev_rows || []);
+        setKevTotalRows(data.total || 0);
+      }
     } catch (err) {
       setListError(err instanceof Error ? err.message : 'Failed to query PostgreSQL CVE tables');
     } finally {
       setLoadingList(false);
     }
-  }, [tab, search, kevOnly, ransomwareOnly, inPipelineOnly, offset]);
+  }, [tab, effectiveSearch, kevOnly, ransomwareOnly, inPipelineOnly, offset]);
 
   useEffect(() => {
     void loadList();
   }, [loadList]);
 
   const openDrilldown = useCallback(async (id: string) => {
-    const clean = id.trim();
+    const clean = extractCanonicalCVEOrQuery(id);
     if (!clean) return;
     setSelectedID(clean);
     setLoadingDrill(true);
@@ -169,6 +212,155 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
       void openDrilldown(initialDrilldownId);
     }
   }, [initialDrilldownId, openDrilldown]);
+
+  const renderPipelineTable = () => (
+    <table className="w-full text-left border-collapse text-xs font-mono">
+      <thead>
+        <tr className="border-b border-slate-200 text-[10px] uppercase text-slate-500">
+          <th className="py-2 pr-3">cve_id</th>
+          <th className="py-2 pr-3">service_id</th>
+          <th className="py-2 pr-3">cvss / cwe</th>
+          <th className="py-2 pr-3">stage</th>
+          <th className="py-2 pr-3">warrant / blocker</th>
+          <th className="py-2 text-right">drill down</th>
+        </tr>
+      </thead>
+      <tbody>
+        {pipelineRows.map((r) => (
+          <tr
+            key={r.remediation_id}
+            onClick={() => void openDrilldown(r.cve_id)}
+            className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer transition"
+          >
+            <td className="py-2 pr-3 font-bold text-slate-900">
+              <div className="flex items-center gap-1.5">
+                <span>{r.cve_id}</span>
+                {r.is_kev && (
+                  <span className="px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-900 text-[10px]">
+                    KEV
+                  </span>
+                )}
+              </div>
+            </td>
+            <td className="py-2 pr-3 text-slate-800">{r.service_id}</td>
+            <td className="py-2 pr-3 text-slate-800">
+              {r.cvss_score.toFixed(1)} · {r.cwe_id}
+            </td>
+            <td className="py-2 pr-3">
+              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-900 text-[10px] font-bold">
+                {r.stage}
+              </span>
+            </td>
+            <td className="py-2 pr-3 text-slate-700 truncate max-w-[260px]">
+              {r.blocker_code || r.warrant_id || 'BOUND'}
+            </td>
+            <td className="py-2 text-right">
+              <span className="inline-flex items-center gap-0.5 text-slate-700 font-semibold hover:underline">
+                Inspect <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+
+  const renderOSVTable = () => (
+    <table className="w-full text-left border-collapse text-xs font-mono">
+      <thead>
+        <tr className="border-b border-slate-200 text-[10px] uppercase text-slate-500">
+          <th className="py-2 pr-3">osv_id</th>
+          <th className="py-2 pr-3">cve_id</th>
+          <th className="py-2 pr-3">service_id</th>
+          <th className="py-2 pr-3">package_purl</th>
+          <th className="py-2 pr-3">cvss / fix</th>
+          <th className="py-2 text-right">drill down</th>
+        </tr>
+      </thead>
+      <tbody>
+        {osvRows.map((o, idx) => (
+          <tr
+            key={`${o.osv_id}-${o.service_id}-${idx}`}
+            onClick={() => void openDrilldown(o.cve_id && o.cve_id !== 'CVE-0000-0000' ? o.cve_id : o.osv_id)}
+            className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer transition"
+          >
+            <td className="py-2 pr-3 font-bold text-slate-900">{o.osv_id}</td>
+            <td className="py-2 pr-3 text-slate-800">
+              {o.cve_id}
+              {o.is_kev && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-900 text-[10px] font-bold">
+                  KEV
+                </span>
+              )}
+            </td>
+            <td className="py-2 pr-3 text-slate-800">{o.service_id}</td>
+            <td className="py-2 pr-3 text-slate-600 truncate max-w-[260px]">{o.package_purl}</td>
+            <td className="py-2 pr-3 text-slate-800">
+              {o.cvss_score.toFixed(1)} · fix {o.fixed_version || '—'}
+            </td>
+            <td className="py-2 text-right">
+              <span className="inline-flex items-center gap-0.5 text-slate-700 font-semibold hover:underline">
+                Inspect <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+
+  const renderKEVTable = () => (
+    <table className="w-full text-left border-collapse text-xs font-mono">
+      <thead>
+        <tr className="border-b border-slate-200 text-[10px] uppercase text-slate-500">
+          <th className="py-2 pr-3">cve_id</th>
+          <th className="py-2 pr-3">cwe_id</th>
+          <th className="py-2 pr-3">date_added</th>
+          <th className="py-2 pr-3">due_date</th>
+          <th className="py-2 pr-3">ransomware</th>
+          <th className="py-2 pr-3">estate match</th>
+          <th className="py-2 text-right">drill down</th>
+        </tr>
+      </thead>
+      <tbody>
+        {kevRows.map((k) => (
+          <tr
+            key={k.cve_id}
+            onClick={() => void openDrilldown(k.cve_id)}
+            className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer transition"
+          >
+            <td className="py-2 pr-3 font-bold text-slate-900">{k.cve_id}</td>
+            <td className="py-2 pr-3 text-slate-700">{k.cwe_id}</td>
+            <td className="py-2 pr-3 text-slate-700">{k.date_added}</td>
+            <td className="py-2 pr-3 text-slate-700">{k.due_date}</td>
+            <td className="py-2 pr-3">
+              {k.ransomware_campaign?.toLowerCase() === 'known' ? (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-900 text-[10px] font-bold">
+                  <ShieldAlert className="w-3 h-3" /> Known
+                </span>
+              ) : (
+                <span className="text-slate-500">{k.ransomware_campaign}</span>
+              )}
+            </td>
+            <td className="py-2 pr-3">
+              {k.in_pipeline ? (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-bold">
+                  <CheckCircle2 className="w-3 h-3" /> {(k.matched_services || []).join(', ')}
+                </span>
+              ) : (
+                <span className="text-slate-400">Catalog</span>
+              )}
+            </td>
+            <td className="py-2 text-right">
+              <span className="inline-flex items-center gap-0.5 text-slate-700 font-semibold hover:underline">
+                Inspect <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
 
   return (
     <div
@@ -397,7 +589,7 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                   </div>
                   {drilldown.remediations.length === 0 ? (
                     <div className="text-xs font-mono text-slate-500">
-                      Not currently instantiated in remediation_items (catalog-only record).
+                      Not currently instantiated in remediation_items (catalog-only or external CVE record).
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -436,7 +628,9 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                             </div>
                             <div>
                               <span className="text-slate-500">exploit_vector / purl:</span>{' '}
-                              <span className="text-slate-800">{r.exploit_vector || '—'} {r.package_purl ? `· ${r.package_purl}` : ''}</span>
+                              <span className="text-slate-800">
+                                {r.exploit_vector || '—'} {r.package_purl ? `· ${r.package_purl}` : ''}
+                              </span>
                             </div>
                             <div>
                               <span className="text-slate-500">vulnerable_digest:</span>{' '}
@@ -448,7 +642,9 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                             </div>
                             <div>
                               <span className="text-slate-500">bridge / attestation:</span>{' '}
-                              <span className="text-slate-800">{r.bridge_id || '—'} / {r.attestation_id || '—'}</span>
+                              <span className="text-slate-800">
+                                {r.bridge_id || '—'} / {r.attestation_id || '—'}
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -472,8 +668,8 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                         <div key={b.bridge_id} className="border border-slate-200 rounded p-2.5 bg-slate-50">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <strong>{b.bridge_id}</strong> · {b.bridge_type} · Status: <strong>{b.status}</strong> · Service: {b.service_id} · Reason:{' '}
-                              {b.blocker_reason_code}
+                              <strong>{b.bridge_id}</strong> · {b.bridge_type} · Status: <strong>{b.status}</strong> · Service: {b.service_id} ·
+                              Reason: {b.blocker_reason_code}
                             </div>
                             <button
                               type="button"
@@ -498,8 +694,9 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                       ))}
                       {drilldown.attestations.map((a) => (
                         <div key={a.attestation_id} className="border border-emerald-300 rounded p-2 bg-emerald-50 text-emerald-950">
-                          OSCAL 1.1.2 POA&amp;M <strong>{a.attestation_id}</strong> · Closure: <strong>{a.closure_completeness || 'FULL'}</strong> ·
-                          EntryHash: {shortHash(a.entry_hash, 20)} · Minted: {new Date(a.minted_at).toLocaleString()}
+                          OSCAL 1.1.2 POA&amp;M <strong>{a.attestation_id}</strong> · Closure:{' '}
+                          <strong>{a.closure_completeness || 'FULL'}</strong> · EntryHash: {shortHash(a.entry_hash, 20)} · Minted:{' '}
+                          {new Date(a.minted_at).toLocaleString()}
                         </div>
                       ))}
                     </div>
@@ -519,16 +716,17 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                         <div key={t.trace_id || i} className="border border-slate-200 rounded p-2 bg-slate-50 text-[11px] font-mono">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span>
-                              <strong>#{i + 1} [{t.engine}] {t.step_code}</strong> · rem: {t.remediation_id} · actor: {t.actor_or_token}
+                              <strong>
+                                #{i + 1} [{t.engine}] {t.step_code}
+                              </strong>{' '}
+                              · rem: {t.remediation_id} · actor: {t.actor_or_token}
                             </span>
                             <span className={t.outcome === 'PASS' ? 'text-emerald-800 font-bold' : 'text-red-800 font-bold'}>
                               {t.outcome} · sha256:{shortHash(t.evidence_hash, 16)}
                             </span>
                           </div>
                           {t.fields && Object.keys(t.fields).length > 0 && (
-                            <div className="text-slate-600 mt-1 break-all">
-                              fields: {JSON.stringify(t.fields)}
-                            </div>
+                            <div className="text-slate-600 mt-1 break-all">fields: {JSON.stringify(t.fields)}</div>
                           )}
                         </div>
                       ))}
@@ -545,6 +743,26 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
             <div className="px-5 py-3 border-b border-slate-200 space-y-2.5 bg-slate-50">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('all');
+                      setOffset(0);
+                    }}
+                    className={`px-3 py-1.5 rounded text-xs font-mono font-bold border ${
+                      tab === 'all'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    All Tables (
+                    {(
+                      (summary?.pipeline_remediation_count ?? 0) +
+                      (summary?.osv_advisory_count ?? 0) +
+                      (summary?.cisa_kev_catalog_count ?? 0)
+                    ).toLocaleString()}
+                    )
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -590,25 +808,56 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                 </div>
 
                 <div className="text-xs font-mono text-slate-600">
-                  Showing {totalRows.toLocaleString()} matching record{totalRows === 1 ? '' : 's'} — click any row to drill down
+                  Showing {totalRows.toLocaleString()} matching record{totalRows === 1 ? '' : 's'} — click any row or press Enter to drill down
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="relative flex-1 min-w-[240px]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative flex-1 min-w-[260px]">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                   <input
                     type="text"
                     aria-label="Search CVE database records"
                     value={search}
                     onChange={(e) => {
-                      setSearch(e.target.value);
+                      // Normalize Unicode non-breaking hyphens (U+2011 '‑'), en/em-dashes, and zero-width chars immediately on paste/type
+                      setSearch(normalizeUnicodeDashesInline(e.target.value));
                       setOffset(0);
                     }}
-                    placeholder="Filter by CVE ID (e.g. CVE-2024, CVE-2002), CWE, workload service_id, package PURL, stage, or blocker..."
-                    className="w-full pl-8 pr-3 py-1.5 text-xs font-mono border border-slate-300 rounded bg-white text-slate-900"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && directCandidateID) {
+                        e.preventDefault();
+                        void openDrilldown(directCandidateID);
+                      }
+                    }}
+                    placeholder="Paste or type any CVE ID (e.g. CVE-2026-150705, Unicode hyphens supported), CWE, workload, or package..."
+                    className="w-full pl-8 pr-8 py-1.5 text-xs font-mono border border-slate-300 rounded bg-white text-slate-900"
                   />
+                  {search && (
+                    <button
+                      type="button"
+                      aria-label="Clear CVE search"
+                      onClick={() => {
+                        setSearch('');
+                        setOffset(0);
+                      }}
+                      className="absolute right-2 top-2 text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
+
+                {directCandidateID && (
+                  <button
+                    type="button"
+                    onClick={() => void openDrilldown(directCandidateID)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold shrink-0"
+                  >
+                    <span>Drill Down: {directCandidateID}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
 
                 {tab !== 'kev' && (
                   <label className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-700 cursor-pointer">
@@ -624,7 +873,7 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                   </label>
                 )}
 
-                {tab === 'kev' && (
+                {(tab === 'kev' || tab === 'all') && (
                   <>
                     <label className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-700 cursor-pointer">
                       <input
@@ -651,6 +900,12 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                   </>
                 )}
               </div>
+
+              {normalizedQuery && search.trim() && normalizedQuery.toLowerCase() !== search.trim().toLowerCase() && (
+                <div className="text-[11px] font-mono text-slate-600">
+                  Normalized pasted query → <strong className="text-slate-900">{normalizedQuery}</strong>
+                </div>
+              )}
             </div>
 
             {listError && (
@@ -660,170 +915,93 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
             )}
 
             {/* Table Body */}
-            <div className="flex-1 overflow-y-auto px-5 py-3">
+            <div className="flex-1 overflow-y-auto px-5 py-3 space-y-5">
               {loadingList ? (
                 <div className="py-12 text-center text-xs font-mono text-slate-500">Querying PostgreSQL...</div>
+              ) : tab === 'all' ? (
+                pipelineRows.length === 0 && osvRows.length === 0 && kevRows.length === 0 ? (
+                  <div className="py-10 text-center space-y-3">
+                    <div className="text-xs font-mono text-slate-600">
+                      0 matching rows across <code className="font-mono">remediation_items</code>,{' '}
+                      <code className="font-mono">osv_advisories</code>, and <code className="font-mono">cisa_kev_catalog</code>
+                      {normalizedQuery ? ` for "${normalizedQuery}"` : ''}.
+                    </div>
+                    {directCandidateID && (
+                      <div className="flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void openDrilldown(directCandidateID)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-900 text-xs font-mono font-semibold"
+                        >
+                          <span>Inspect 9-Table DB Status for {directCandidateID}</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                        {directCandidateID.startsWith('CVE-') && (
+                          <a
+                            href={`https://nvd.nist.gov/vuln/detail/${encodeURIComponent(directCandidateID)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-mono"
+                          >
+                            <span>View {directCandidateID} on NIST NVD</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {pipelineRows.length > 0 && (
+                      <div>
+                        <div className="text-[11px] font-bold font-mono uppercase tracking-wider text-slate-700 mb-1.5">
+                          1. remediation_items ({pipelineRows.length} match{pipelineRows.length === 1 ? '' : 'es'})
+                        </div>
+                        {renderPipelineTable()}
+                      </div>
+                    )}
+                    {osvRows.length > 0 && (
+                      <div>
+                        <div className="text-[11px] font-bold font-mono uppercase tracking-wider text-slate-700 mb-1.5">
+                          2. osv_advisories ({osvRows.length} match{osvRows.length === 1 ? '' : 'es'})
+                        </div>
+                        {renderOSVTable()}
+                      </div>
+                    )}
+                    {kevRows.length > 0 && (
+                      <div>
+                        <div className="text-[11px] font-bold font-mono uppercase tracking-wider text-slate-700 mb-1.5">
+                          3. cisa_kev_catalog ({kevTotalRows.toLocaleString()} match{kevTotalRows === 1 ? '' : 'es'})
+                        </div>
+                        {renderKEVTable()}
+                      </div>
+                    )}
+                  </div>
+                )
               ) : tab === 'pipeline' ? (
                 pipelineRows.length === 0 ? (
                   <div className="py-12 text-center text-xs font-mono text-slate-500">No matching rows in remediation_items.</div>
                 ) : (
-                  <table className="w-full text-left border-collapse text-xs font-mono">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-[10px] uppercase text-slate-500">
-                        <th className="py-2 pr-3">cve_id</th>
-                        <th className="py-2 pr-3">service_id</th>
-                        <th className="py-2 pr-3">cvss / cwe</th>
-                        <th className="py-2 pr-3">stage</th>
-                        <th className="py-2 pr-3">warrant / blocker</th>
-                        <th className="py-2 text-right">drill down</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pipelineRows.map((r) => (
-                        <tr
-                          key={r.remediation_id}
-                          onClick={() => void openDrilldown(r.cve_id)}
-                          className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer transition"
-                        >
-                          <td className="py-2 pr-3 font-bold text-slate-900">
-                            <div className="flex items-center gap-1.5">
-                              <span>{r.cve_id}</span>
-                              {r.is_kev && (
-                                <span className="px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-900 text-[10px]">
-                                  KEV
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-2 pr-3 text-slate-800">{r.service_id}</td>
-                          <td className="py-2 pr-3 text-slate-800">
-                            {r.cvss_score.toFixed(1)} · {r.cwe_id}
-                          </td>
-                          <td className="py-2 pr-3">
-                            <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-900 text-[10px] font-bold">
-                              {r.stage}
-                            </span>
-                          </td>
-                          <td className="py-2 pr-3 text-slate-700 truncate max-w-[260px]">
-                            {r.blocker_code || r.warrant_id || 'BOUND'}
-                          </td>
-                          <td className="py-2 text-right">
-                            <span className="inline-flex items-center gap-0.5 text-slate-700 font-semibold hover:underline">
-                              Inspect <ChevronRight className="w-3.5 h-3.5" />
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  renderPipelineTable()
                 )
               ) : tab === 'osv' ? (
                 osvRows.length === 0 ? (
                   <div className="py-12 text-center text-xs font-mono text-slate-500">No matching rows in osv_advisories.</div>
                 ) : (
-                  <table className="w-full text-left border-collapse text-xs font-mono">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-[10px] uppercase text-slate-500">
-                        <th className="py-2 pr-3">osv_id</th>
-                        <th className="py-2 pr-3">cve_id</th>
-                        <th className="py-2 pr-3">service_id</th>
-                        <th className="py-2 pr-3">package_purl</th>
-                        <th className="py-2 pr-3">cvss / fix</th>
-                        <th className="py-2 text-right">drill down</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {osvRows.map((o, idx) => (
-                        <tr
-                          key={`${o.osv_id}-${o.service_id}-${idx}`}
-                          onClick={() => void openDrilldown(o.cve_id && o.cve_id !== 'CVE-0000-0000' ? o.cve_id : o.osv_id)}
-                          className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer transition"
-                        >
-                          <td className="py-2 pr-3 font-bold text-slate-900">{o.osv_id}</td>
-                          <td className="py-2 pr-3 text-slate-800">
-                            {o.cve_id}
-                            {o.is_kev && (
-                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-900 text-[10px] font-bold">
-                                KEV
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2 pr-3 text-slate-800">{o.service_id}</td>
-                          <td className="py-2 pr-3 text-slate-600 truncate max-w-[260px]">{o.package_purl}</td>
-                          <td className="py-2 pr-3 text-slate-800">
-                            {o.cvss_score.toFixed(1)} · fix {o.fixed_version || '—'}
-                          </td>
-                          <td className="py-2 text-right">
-                            <span className="inline-flex items-center gap-0.5 text-slate-700 font-semibold hover:underline">
-                              Inspect <ChevronRight className="w-3.5 h-3.5" />
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  renderOSVTable()
                 )
               ) : kevRows.length === 0 ? (
                 <div className="py-12 text-center text-xs font-mono text-slate-500">No matching rows in cisa_kev_catalog.</div>
               ) : (
-                <table className="w-full text-left border-collapse text-xs font-mono">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-[10px] uppercase text-slate-500">
-                      <th className="py-2 pr-3">cve_id</th>
-                      <th className="py-2 pr-3">cwe_id</th>
-                      <th className="py-2 pr-3">date_added</th>
-                      <th className="py-2 pr-3">due_date</th>
-                      <th className="py-2 pr-3">ransomware</th>
-                      <th className="py-2 pr-3">estate match</th>
-                      <th className="py-2 text-right">drill down</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {kevRows.map((k) => (
-                      <tr
-                        key={k.cve_id}
-                        onClick={() => void openDrilldown(k.cve_id)}
-                        className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer transition"
-                      >
-                        <td className="py-2 pr-3 font-bold text-slate-900">{k.cve_id}</td>
-                        <td className="py-2 pr-3 text-slate-700">{k.cwe_id}</td>
-                        <td className="py-2 pr-3 text-slate-700">{k.date_added}</td>
-                        <td className="py-2 pr-3 text-slate-700">{k.due_date}</td>
-                        <td className="py-2 pr-3">
-                          {k.ransomware_campaign?.toLowerCase() === 'known' ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-900 text-[10px] font-bold">
-                              <ShieldAlert className="w-3 h-3" /> Known
-                            </span>
-                          ) : (
-                            <span className="text-slate-500">{k.ransomware_campaign}</span>
-                          )}
-                        </td>
-                        <td className="py-2 pr-3">
-                          {k.in_pipeline ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-bold">
-                              <CheckCircle2 className="w-3 h-3" /> {(k.matched_services || []).join(', ')}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">Catalog</span>
-                          )}
-                        </td>
-                        <td className="py-2 text-right">
-                          <span className="inline-flex items-center gap-0.5 text-slate-700 font-semibold hover:underline">
-                            Inspect <ChevronRight className="w-3.5 h-3.5" />
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                renderKEVTable()
               )}
             </div>
 
             {/* Pagination Footer for CISA KEV Catalog */}
-            {tab === 'kev' && totalRows > limit && (
+            {(tab === 'kev' || tab === 'all') && kevTotalRows > limit && (
               <div className="px-5 py-2.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs font-mono">
                 <span className="text-slate-600">
-                  Rows {offset + 1}–{Math.min(offset + limit, totalRows)} of {totalRows.toLocaleString()}
+                  CISA KEV Rows {offset + 1}–{Math.min(offset + limit, kevTotalRows)} of {kevTotalRows.toLocaleString()}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -836,7 +1014,7 @@ export const CVEDatabaseModal: React.FC<CVEDatabaseModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={offset + limit >= totalRows}
+                    disabled={offset + limit >= kevTotalRows}
                     onClick={() => setOffset(offset + limit)}
                     className="px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-800 font-semibold"
                   >

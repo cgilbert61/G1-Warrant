@@ -68,10 +68,17 @@ func TestCVEDatabaseExplorer_UncappedListsAnd9TableRelationalDrilldown(t *testin
 		t.Fatalf("ExecuteSARIFRemediation: %v", err)
 	}
 
-	// 3. Query GET /api/v1/db/cves?tab=kev&q=105519
-	resp, err := http.Get(h.httpSrv.URL + "/api/v1/db/cves?tab=kev&q=105519")
+	// 3. Query GET /api/v1/db/cves?tab=kev&q=105519 AND Unicode non-breaking hyphen input "CVE‑2026‑150705 " / "CVE‑2026‑105519 "
+	if got := db.NormalizeCVEQuery("  CVE\u20112026\u2011150705  "); got != "CVE-2026-150705" {
+		t.Fatalf("expected NormalizeCVEQuery to normalize U+2011 non-breaking hyphens to CVE-2026-150705, got %q", got)
+	}
+	if got := db.NormalizeCVEQuery("CVE\u20132026\u2014105519 (IIS Path Equivalence):"); got != "CVE-2026-105519" {
+		t.Fatalf("expected NormalizeCVEQuery to extract CVE-2026-105519 from pasted title with en/em-dashes, got %q", got)
+	}
+
+	resp, err := http.Get(h.httpSrv.URL + "/api/v1/db/cves?tab=all&q=CVE%E2%80%912026%E2%80%91105519%20")
 	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/v1/db/cves?tab=kev failed: resp=%v err=%v", resp, err)
+		t.Fatalf("GET /api/v1/db/cves?tab=all with U+2011 hyphens failed: resp=%v err=%v", resp, err)
 	}
 	var listPayload struct {
 		Summary db.CVEDatabaseSummary `json:"summary"`
