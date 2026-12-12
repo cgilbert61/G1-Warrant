@@ -115,8 +115,8 @@ Enforces PBKDF2-HMAC-SHA256 authentication paired with RFC 6238 TOTP or Push MFA
 
 ![G1-Warrant MFA Login Portal Demo](docs/assets/screenshots/G1-Warrant-Login-Portal-Demo.gif)
 
-### 1. 5-Stage Autonomous Race Pipeline, Scanner Intake & Light/Dark Mode
-Real-time visibility across `01 INTAKE & REPRO` → `02 BRIDGED / CONTAINED` → `03 SHADOW & CANARY` → `04 VERIFYING & LOCKING` → `05 ATTESTED & CLOSED`, featuring token-only `WN-7` scanner intake (`SARIF`, `Qualys`, `Tenable`, `Rapid7`), execution trace drawers, high-contrast Light/Dark mode themes, instant safety rollbacks, drift re-arm counters, and deterministic fleet drills. See the complete stage-by-stage gate and unparking guide in [`docs/race_pipeline_walkthrough.md`](docs/race_pipeline_walkthrough.md).
+### 1. 5-Stage Autonomous Race Pipeline, Scanner Intake, CVE DB Explorer & Light/Dark Mode
+Real-time visibility across `01 INTAKE & REPRO` → `02 BRIDGED / CONTAINED` → `03 SHADOW & CANARY` → `04 VERIFYING & LOCKING` → `05 ATTESTED & CLOSED`, featuring uncapped automatic startup feeds (`CISA KEV`, `Google OSV.dev`, `Aquasec Trivy`), `WN-7` scanner intake (`SARIF`, `Qualys`, `Tenable`, `Rapid7` — auto-authenticated in MFA Console sessions; `X-Warrant-Intake-Token` for headless scanners), the **PostgreSQL CVE Database Explorer & 9-Table Relational Record Drill-Down (`CVE DB`)**, execution trace drawers, high-contrast Light/Dark mode themes, instant safety rollbacks, drift re-arm counters, and deterministic fleet drills. See the complete stage-by-stage gate and unparking guide in [`docs/race_pipeline_walkthrough.md`](docs/race_pipeline_walkthrough.md).
 
 ![G1-Warrant Race Pipeline Demo](docs/assets/screenshots/G1-Warrant-Race-Pipeline-Demo.gif)
 

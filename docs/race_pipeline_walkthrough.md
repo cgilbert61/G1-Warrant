@@ -24,9 +24,10 @@ flowchart LR
 > **Why the column badge normally reads `0`:** Items pass through Stage `01` in milliseconds on their way to immediate containment in Stage `02`.
 
 ### What Runs Automatically
-1. **Token-Only Arrival (Zero Human Dual-Key Required at Ingest):**
-   - Findings arrive on `POST /api/v1/intake/{qualys,tenable,rapid7,sarif,secrets}` (or via `warrant intake ... --intake-token` / the Console **Ingest Scanner Export** panel) authenticated strictly with `X-Warrant-Intake-Token` (`WARRANT_INTAKE_TOKEN`).
-   - Dual-key (`Slot 1: SERVICE_OWNER` + `Slot 2: AUTHORIZING_OFFICIAL`) is **never** requested at ingest.
+1. **Default Uncapped Startup Feeds & Zero-Dual-Key Arrival:**
+   - On startup (`docker compose up --build -d`), `warrantd` and `trivy-scanner` automatically download the complete US Gov **CISA KEV** catalog (`1,800+` CVEs spanning `CVE-2002-*` through present), uncapped **Google OSV.dev** SBOM advisories for all workload `pkg:` PURLs, and uncapped **`aquasec/trivy`** container `SARIF 2.1.0` scans (`WARRANT_TRIVY_MAX_FINDINGS=0`, all severities).
+   - Headless external scanners and webhooks push to `POST /api/v1/intake/{qualys,tenable,rapid7,sarif,secrets}` (or via `warrant intake ... --intake-token`) authenticated with `X-Warrant-Intake-Token` (`WARRANT_INTAKE_TOKEN`), while operators signed into the MFA Console session can sync feeds and submit scanner exports directly with zero special tokens or smartcards.
+   - Dual-key (`Slot 1: SERVICE_OWNER` + `Slot 2: AUTHORIZING_OFFICIAL`) is **never** requested at download or ingest — it remains strictly on class signing and rollout approvals.
 2. **Zero-Egress Sanitization (`warrant-extractor`):**
    - `warrantd` mints a short-lived `N4` Ephemeral Task Warrant (`X-Warrant-Task-DSSE` + `X-Warrant-Agent-PoP`) and forwards the raw report into the isolated, zero-egress `warrant-extractor` container.
    - `warrant-extractor` disables XML external entities (`XXE`), strips 100% of scanner prose, HTML, markdown, and prompt-injection strings, and returns a strictly typed `ExtractedFindingSet` (`CVE-*` or `UNMAPPED-*`, `CWE-*`, `CVSS`, target service/asset aliases, and SHA-256 input/output digests).
@@ -138,6 +139,7 @@ flowchart LR
 
 ---
 
-## Quick Operator Reference: Inspecting Any Card
+## Quick Operator Reference: Inspecting Any Card & PostgreSQL CVE Database Drill-Down
 
-Click any card in **View 1: Race Pipeline** (or run `./warrant pipeline trace <remediation-id>`) to open its **Execution Trace Drawer**, which displays every millisecond `N1`–`N5` step, cryptographic `EvidenceHash`, and exact `BlockerCode` if the item is waiting on a human ceremony.
+- **Execution Trace Drawer:** Click any card in **View 1: Race Pipeline** (or run `./warrant pipeline trace <remediation-id>`) to open its **Execution Trace Drawer**, which displays every millisecond `N1`–`N5` step, cryptographic `EvidenceHash`, and exact `BlockerCode` if the item is waiting on a human ceremony.
+- **PostgreSQL CVE Database Explorer & Relational Drill-Down (`CVE DB`):** Click **`CVE DB`** in the top Command Bar (or click **`Drill Down in CVE DB`** inside any card's Trace Drawer) to query `remediation_items`, `osv_advisories`, and `cisa_kev_catalog` directly (`GET /api/v1/db/cves?tab=pipeline|osv|kev&q=...`) and drill down into any CVE/OSV identifier (`GET /api/v1/db/cves/{id}`) across all 9 joined PostgreSQL tables (`cisa_kev_catalog`, `osv_advisories`, `remediation_items`, `containment_bridges` + compiled policy manifest, `admission_lockouts`, `drift_incidents`, `ceiling_exceptions`, `attestation_records`, and WORM `remediation_traces`), with 1-click raw PostgreSQL JSON inspection.

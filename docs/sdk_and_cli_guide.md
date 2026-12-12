@@ -207,3 +207,24 @@ if vault["attestations"]:
     proof = verify_oscal_bundle_with_keyring(bundle, pinned_keyring)
     assert proof["valid"] and proof["jcs_canonical_match"] and proof["trust_basis"] == "EXTERNAL_KEYRING"
 ```
+
+---
+
+## 3. PostgreSQL CVE Database Explorer & Relational Drill-Down REST API
+
+Operators and scripts can inspect every CVE and SBOM advisory stored in PostgreSQL (`remediation_items`, `osv_advisories`, and `cisa_kev_catalog`) and fetch its complete 9-table relational record graph directly over HTTP:
+
+```bash
+# 1. List/search CISA KEV catalog rows (e.g., 6-digit KEV entry CVE-2026-105519 / CWE-41)
+curl -s "http://localhost:8080/api/v1/db/cves?tab=kev&q=CVE-2026-105519" | jq .
+
+# 2. List/search uncapped Google OSV.dev SBOM advisories or active Race Pipeline CVE rows
+curl -s "http://localhost:8080/api/v1/db/cves?tab=osv" | jq .
+curl -s "http://localhost:8080/api/v1/db/cves?tab=pipeline&kev_only=true" | jq .
+
+# 3. Full 9-table relational PostgreSQL drill-down for any CVE or OSV identifier
+#    (joins cisa_kev_catalog, osv_advisories, remediation_items, containment_bridges,
+#     admission_lockouts, drift_incidents, ceiling_exceptions, attestation_records, and remediation_traces)
+curl -s "http://localhost:8080/api/v1/db/cves/CVE-2026-105519" | jq .
+```
+
