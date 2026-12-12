@@ -1,5 +1,5 @@
 # Optional Real Open-Source Vulnerability Scanner Sidecar (aquasec/trivy)
-FROM aquasec/trivy:0.58.1 AS trivy-bin
+FROM aquasec/trivy:0.69.3 AS trivy-bin
 
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates curl && \

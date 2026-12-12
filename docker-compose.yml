@@ -66,7 +66,7 @@ services:
       EXTRACTOR_URL: "http://warrant-extractor:8090"
       FLEET_SIM_URL: "http://fleet-sim:8095"
       WEBAUTHN_RP_ID: "localhost"
-      WEBAUTHN_RP_ORIGIN: "http://localhost:8080"
+      WEBAUTHN_RP_ORIGIN: "http://localhost:${WARRANT_HOST_PORT:-8080}"
       WARRANT_POSTURE: "${WARRANT_POSTURE:-}"
       WARRANT_ENABLE_TEST_SMARTCARDS: "${WARRANT_ENABLE_TEST_SMARTCARDS:-false}"
       WARRANT_BOOTSTRAP_ADMIN_TOKEN: "${WARRANT_BOOTSTRAP_ADMIN_TOKEN:-}"
@@ -84,14 +84,14 @@ services:
       WARRANT_CONNECTOR_CONFIG_PATH: "/var/lib/warrant-anchor/connectors.json"
       WARRANT_IGA_TOKEN: "${WARRANT_IGA_TOKEN:-}"
       WARRANT_IGA_WEBHOOK_HMAC_SECRET: "${WARRANT_IGA_WEBHOOK_HMAC_SECRET:-}"
-      WARRANT_FEED_MODE: "${WARRANT_FEED_MODE:-offline}"
+      WARRANT_FEED_MODE: "${WARRANT_FEED_MODE:-live}"
       WARRANT_CISA_KEV_URL: "${WARRANT_CISA_KEV_URL:-https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json}"
       WARRANT_KEV_POLL_INTERVAL: "${WARRANT_KEV_POLL_INTERVAL:-1h}"
       WARRANT_OSV_API_URL: "${WARRANT_OSV_API_URL:-https://api.osv.dev/v1/querybatch}"
-      WARRANT_TRIVY_ENABLED: "${WARRANT_TRIVY_ENABLED:-false}"
+      WARRANT_TRIVY_ENABLED: "${WARRANT_TRIVY_ENABLED:-true}"
       SPLUNK_HEC_TOKEN: "${SPLUNK_HEC_TOKEN:-}"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${WARRANT_HOST_PORT:-8080}:8080"
     volumes:
       - warrant_anchor:/var/lib/warrant-anchor
       - warrant_pubkeys:/var/lib/warrant-pubkeys
@@ -115,8 +115,6 @@ services:
     restart: unless-stopped
 
   trivy-scanner:
-    profiles:
-      - live-feeds
     build:
       context: .
       dockerfile: Dockerfile.trivy
@@ -125,12 +123,13 @@ services:
       WARRANT_INTAKE_TOKEN: "${WARRANT_INTAKE_TOKEN:-}"
       WARRANT_TRIVY_ENABLED: "${WARRANT_TRIVY_ENABLED:-true}"
       WARRANT_TRIVY_TARGETS: "${WARRANT_TRIVY_TARGETS:-curlimages/curl:8.3.0=fulfillment-worker,nginx:1.24.0-alpine=checkout-cart-svc}"
-      WARRANT_TRIVY_MAX_FINDINGS: "${WARRANT_TRIVY_MAX_FINDINGS:-2}"
+      WARRANT_TRIVY_SEVERITIES: "${WARRANT_TRIVY_SEVERITIES:-CRITICAL,HIGH,MEDIUM,LOW}"
+      WARRANT_TRIVY_MAX_FINDINGS: "${WARRANT_TRIVY_MAX_FINDINGS:-0}"
       WARRANT_TRIVY_SCAN_INTERVAL_SEC: "${WARRANT_TRIVY_SCAN_INTERVAL_SEC:-3600}"
     volumes:
       - trivy_cache:/var/cache/trivy
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=128m
+      - /tmp:rw,noexec,nosuid,size=1024m
     read_only: true
     cap_drop:
       - ALL

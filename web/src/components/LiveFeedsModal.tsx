@@ -172,14 +172,14 @@ export const LiveFeedsModal: React.FC<LiveFeedsModalProps> = ({
             {onChangeAutomationToken && (
               <div className="md:col-span-3">
                 <label htmlFor="feed-automation-token" className="block font-semibold text-slate-700 mb-1">
-                  Optional Automation Token (WARRANT_AUTOMATION_TOKEN — Scoped to /api/v1/feeds/* &amp; Checkpoints)
+                  Headless Webhook Token (Optional — Console Session Auto-Authenticates)
                 </label>
                 <input
                   id="feed-automation-token"
                   type="password"
                   value={automationToken}
                   onChange={(e) => onChangeAutomationToken(e.target.value)}
-                  placeholder="Optional X-Warrant-Automation-Token when WebAuthn/Smartcard signer is not used"
+                  placeholder="Leave blank when signed into Console; only needed for external cron webhooks"
                   className="w-full border border-slate-300 rounded px-2.5 py-1.5 font-mono bg-white"
                 />
               </div>

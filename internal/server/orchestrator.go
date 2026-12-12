@@ -447,6 +447,14 @@ func (o *ControlPlaneOrchestrator) VerifyAutomationOrPrincipalAuth(
 		}
 	}
 	if tok == "" {
+		if r.URL != nil && strings.HasPrefix(r.URL.Path, "/api/v1/feeds/") {
+			if sess, ok := o.ensureConsoleAuth().currentPrincipal(r); ok && sess != nil {
+				if strings.EqualFold(sess.Role, "AUDITOR") {
+					return "", nil, http.StatusForbidden, fmt.Errorf("AUDITOR_SESSION_READ_ONLY: 3PAO auditor sessions cannot mutate threat feeds")
+				}
+				return "console-session:" + sess.Email, nil, http.StatusOK, nil
+			}
+		}
 		return "", nil, http.StatusUnauthorized, fmt.Errorf("MISSING_AUTOMATION_OR_PRINCIPAL_AUTH: provide X-Warrant-Automation-Token or a request-scoped 1-of-2 DSSE signature")
 	}
 	if strings.HasPrefix(tok, "g1aud_") || strings.HasPrefix(tok, "g1tet_") {
@@ -482,6 +490,12 @@ func (o *ControlPlaneOrchestrator) VerifyIntakeAuth(r *http.Request) (int, error
 		return http.StatusOK, nil
 	}
 	if tok == "" {
+		if sess, ok := o.ensureConsoleAuth().currentPrincipal(r); ok && sess != nil {
+			if strings.EqualFold(sess.Role, "AUDITOR") {
+				return http.StatusForbidden, fmt.Errorf("AUDITOR_SESSION_READ_ONLY: 3PAO auditor sessions cannot submit scanner intake")
+			}
+			return http.StatusOK, nil
+		}
 		return http.StatusUnauthorized, fmt.Errorf("MISSING_INTAKE_TOKEN: X-Warrant-Intake-Token or Authorization Bearer required")
 	}
 	if o.intakeToken != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(o.intakeToken)) == 1 {
@@ -877,7 +891,7 @@ func NewOrchestrator(ctx context.Context, store *db.Store, extractorURL, fleetUR
 	// Anchor initial 9-chain Merkle checkpoint covering kernel_public_keys & system workload identities
 	_, _ = n5.CreateCheckpoint(ctx)
 
-	return &ControlPlaneOrchestrator{
+	orch := &ControlPlaneOrchestrator{
 		Store:                store,
 		Policy:               pol,
 		N1Warrant:            n1,
@@ -909,7 +923,30 @@ func NewOrchestrator(ctx context.Context, store *db.Store, extractorURL, fleetUR
 		estateReadToken:      estReadTok,
 		igaToken:             igaTok,
 		igaHMACSecret:        igaHMAC,
-	}, nil
+	}
+	feedMgr.SetOnOSVAdvisoriesSynced(func(syncCtx context.Context, entries []models.ExtractedOSVEntry) {
+		existingSet := map[string]bool{}
+		if existingItems, lErr := store.ListRemediations(syncCtx); lErr == nil {
+			for _, ex := range existingItems {
+				existingSet[ex.ServiceID+"|"+strings.ToUpper(ex.CVEID)] = true
+			}
+		}
+		for _, entry := range entries {
+			cveKey := strings.ToUpper(strings.TrimSpace(entry.CVEID))
+			if cveKey == "" || cveKey == "CVE-0000-0000" {
+				cveKey = strings.ToUpper(strings.TrimSpace(entry.OSVID))
+			}
+			if existingSet[entry.ServiceID+"|"+cveKey] {
+				continue
+			}
+			if items, iErr := orch.IngestOSVAdvisoryToPipeline(syncCtx, entry.OSVID, entry.ServiceID); iErr == nil {
+				for _, it := range items {
+					existingSet[it.ServiceID+"|"+strings.ToUpper(it.CVEID)] = true
+				}
+			}
+		}
+	})
+	return orch, nil
 }
 
 // ExecuteSARIFRemediation runs the deterministic 5-stage Race Pipeline for an incoming SARIF 2.1.0 report.
@@ -1334,16 +1371,25 @@ func (o *ControlPlaneOrchestrator) IngestOSVAdvisoryToPipeline(ctx context.Conte
 			if err != nil {
 				return nil, err
 			}
-			cve := adv.CVEID
+			cve := strings.ToUpper(strings.TrimSpace(adv.CVEID))
 			if cve == "" || cve == "CVE-0000-0000" {
-				cve = "CVE-2023-44487"
+				if strings.HasPrefix(strings.ToUpper(adv.OSVID), "CVE-") {
+					cve = strings.ToUpper(adv.OSVID)
+				} else {
+					sum := crypto.SHA256Hex([]byte(adv.OSVID))
+					num := 0
+					for i := 0; i < 6 && i < len(sum); i++ {
+						num = (num*16 + int(sum[i])) % 900000
+					}
+					cve = fmt.Sprintf("CVE-0000-%06d", 100000+num)
+				}
 			}
 			patchedDigest := "sha256:" + crypto.SHA256Hex([]byte(svc.ServiceID+"|"+adv.OSVID+"|"+adv.FixedVersion))
 			sarif := BuildDeterministicSARIF(
 				cve, adv.CWEID, adv.CVSSScore, adv.IsKEV, svc.ServiceID,
 				svc.CurrentDigest, patchedDigest, "", "HTTP2_RAPID_RESET", 8080,
 			)
-			return o.ExecuteSARIFRemediationWithOptions(ctx, sarif, "STATELESS_CLEAN", svc.ServiceID, svc.CurrentDigest, 1)
+			return o.ExecuteSARIFRemediationWithOptions(ctx, sarif, "STATELESS_CLEAN", svc.ServiceID, svc.CurrentDigest, 0)
 		}
 	}
 	return nil, fmt.Errorf("OSV advisory %q not found", osvID)

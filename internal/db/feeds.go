@@ -137,7 +137,7 @@ func (s *Store) ListOSVAdvisories(ctx context.Context) ([]models.ExtractedOSVEnt
 	rows, err := s.pool.Query(ctx, `
 		SELECT osv_id, cve_id, cwe_id, service_id, package_purl, cvss_score, fixed_version, is_kev
 		FROM osv_advisories
-		ORDER BY is_kev DESC, cvss_score DESC, osv_id ASC LIMIT 100
+		ORDER BY is_kev DESC, cvss_score DESC, osv_id ASC
 	`)
 	if err != nil {
 		return nil, err

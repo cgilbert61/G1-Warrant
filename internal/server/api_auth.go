@@ -105,8 +105,8 @@ func pbkdf2HMACSHA256(password, salt []byte, iterations int) []byte {
 
 func isProductionAuthPosture() bool {
 	driver := strings.ToLower(strings.TrimSpace(os.Getenv("WARRANT_CLUSTER_DRIVER")))
-	feedMode := strings.ToLower(strings.TrimSpace(os.Getenv("WARRANT_FEED_MODE")))
-	return driver == "kubernetes" || feedMode == "live"
+	posture := strings.ToLower(strings.TrimSpace(os.Getenv("WARRANT_POSTURE")))
+	return driver == "kubernetes" || posture == "live" || posture == "production" || posture == "prod"
 }
 
 func newConsoleAuthManager() *consoleAuthManager {

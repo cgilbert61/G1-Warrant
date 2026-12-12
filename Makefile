@@ -1,4 +1,4 @@
-.PHONY: init-env up up-live down docker-test logs build clean license-check compliance-check sast secrets iac sbom container-scan dast a11y load-test govready
+.PHONY: init-env up up-live up-offline down docker-test logs build clean license-check compliance-check sast secrets iac sbom container-scan dast a11y load-test govready
 
 init-env:
 	@if [ ! -f .env ] && [ -z "$$POSTGRES_PASSWORD" ]; then \
@@ -9,8 +9,10 @@ init-env:
 up: init-env
 	docker compose up --build -d
 
-up-live: init-env
-	WARRANT_FEED_MODE=live WARRANT_TRIVY_ENABLED=true docker compose --profile live-feeds up --build -d
+up-live: up
+
+up-offline: init-env
+	WARRANT_FEED_MODE=offline WARRANT_TRIVY_ENABLED=false docker compose up --build -d
 
 down:
 	docker compose down -v

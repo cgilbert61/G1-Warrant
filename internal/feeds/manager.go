@@ -35,8 +35,14 @@ type Manager struct {
 	agentCP     *agentcp.ControlPlane
 	httpClient  *http.Client
 	onBroadcast func(eventType string, payload any)
+	onOSVSynced func(ctx context.Context, entries []models.ExtractedOSVEntry)
 	wakeCh      chan struct{}
 	mu          sync.Mutex
+}
+
+// SetOnOSVAdvisoriesSynced registers an optional callback invoked by the background poller after SyncOSV downloads live advisories.
+func (m *Manager) SetOnOSVAdvisoriesSynced(fn func(ctx context.Context, entries []models.ExtractedOSVEntry)) {
+	m.onOSVSynced = fn
 }
 
 // ConfigFromEnv constructs a FeedRuntimeConfig from WARRANT_* environment variables.
@@ -126,12 +132,27 @@ func (m *Manager) UpdateConfig(ctx context.Context, next models.FeedRuntimeConfi
 
 // StartBackgroundPoller runs the periodic CISA KEV & OSV poller when WARRANT_FEED_MODE=live.
 func (m *Manager) StartBackgroundPoller(ctx context.Context) {
-	go func() {
-		// Check immediately on startup if live mode is enabled
-		if cfg, err := m.store.GetFeedConfig(ctx); err == nil && cfg.Mode == models.FeedModeLive {
-			_, _ = m.SyncCISAKEV(ctx)
-			_, _, _ = m.SyncOSV(ctx)
+	runPoll := func() {
+		cfg, err := m.store.GetFeedConfig(ctx)
+		if err != nil || cfg.Mode != models.FeedModeLive {
+			return
 		}
+		if _, err := m.SyncCISAKEV(ctx); err != nil {
+			log.Printf("live CISA KEV background sync error: %v", err)
+		}
+		_, entries, err := m.SyncOSV(ctx)
+		if err != nil {
+			log.Printf("live OSV background sync error: %v", err)
+			return
+		}
+		if m.onOSVSynced != nil && len(entries) > 0 && !strings.EqualFold(strings.TrimSpace(os.Getenv("WARRANT_AUTO_INGEST_OSV")), "false") {
+			m.onOSVSynced(ctx, entries)
+		}
+	}
+
+	go func() {
+		// Sync & download immediately on startup when live mode is active
+		runPoll()
 
 		for {
 			interval := time.Hour
@@ -150,16 +171,7 @@ func (m *Manager) StartBackgroundPoller(ctx context.Context) {
 			case <-timer.C:
 			}
 
-			cfg, err := m.store.GetFeedConfig(ctx)
-			if err != nil || cfg.Mode != models.FeedModeLive {
-				continue
-			}
-			if _, err := m.SyncCISAKEV(ctx); err != nil {
-				log.Printf("live CISA KEV background sync error: %v", err)
-			}
-			if _, _, err := m.SyncOSV(ctx); err != nil {
-				log.Printf("live OSV background sync error: %v", err)
-			}
+			runPoll()
 		}
 	}()
 }
@@ -352,10 +364,7 @@ func (m *Manager) SyncOSV(ctx context.Context) (*models.FeedSyncRun, []models.Ex
 			break
 		}
 		tgt := targets[idx]
-		for vIdx, rawV := range res.Vulns {
-			if vIdx >= 3 {
-				break // top 3 advisories per package PURL
-			}
+		for _, rawV := range res.Vulns {
 			var stub struct {
 				ID      string   `json:"id"`
 				Aliases []string `json:"aliases"`
@@ -364,7 +373,7 @@ func (m *Manager) SyncOSV(ctx context.Context) (*models.FeedSyncRun, []models.Ex
 				continue
 			}
 			fullVuln := rawV
-			if len(stub.Aliases) == 0 && len(hydratedCache) < 18 {
+			if len(stub.Aliases) == 0 {
 				if cached, ok := hydratedCache[stub.ID]; ok {
 					fullVuln = cached
 				} else if detail, hErr := m.fetchOSVVulnDetail(ctx, osvBase+"/vulns/"+stub.ID); hErr == nil {

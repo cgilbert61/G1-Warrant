@@ -10,6 +10,7 @@ import {
   Clock,
   ShieldCheck,
   RotateCcw,
+  Database,
 } from 'lucide-react';
 import type { ContainmentBridge, DriftIncident, RemediationItem, TraceEvent } from '../types';
 import {
@@ -37,6 +38,7 @@ interface View1RacePipelineProps {
   ) => Promise<RemediationItem[]>;
   onEmergencyRollback: (remediationId: string, reason: string) => Promise<void>;
   onJumpToExceptions: () => void;
+  onInspectCVEInDatabase?: (cveId: string) => void;
 }
 
 const STAGES: Array<{
@@ -63,6 +65,7 @@ export const View1RacePipeline: React.FC<View1RacePipelineProps> = ({
   onSubmitIntake,
   onEmergencyRollback,
   onJumpToExceptions,
+  onInspectCVEInDatabase,
 }) => {
   const [selectedItem, setSelectedItem] = useState<RemediationItem | null>(null);
   const [traces, setTraces] = useState<TraceEvent[]>([]);
@@ -74,12 +77,12 @@ export const View1RacePipeline: React.FC<View1RacePipelineProps> = ({
   const [rollbackNotice, setRollbackNotice] = useState<string | null>(null);
 
   const [showIntakePanel, setShowIntakePanel] = useState(false);
-  const [intakeVendor, setIntakeVendor] = useState<'qualys' | 'tenable' | 'rapid7' | 'sarif'>('qualys');
+  const [intakeVendor, setIntakeVendor] = useState<'qualys' | 'tenable' | 'rapid7' | 'sarif'>('sarif');
   const [intakeToken, setIntakeToken] = useState<string>(() => sessionStorage.getItem('g1_intake_token') || '');
   const [intakeService, setIntakeService] = useState('payments-ledger-api');
   const [intakeDistributor, setIntakeDistributor] = useState('');
   const [intakePayload, setIntakePayload] = useState(
-    '{"hosts":[{"service_id":"payments-ledger-api","asset_key":"win-pay-01","ip":"10.42.8.15","detections":[{"qid":379501,"severity":5,"cvss3_base":9.8,"status":"Active","cisa_kev":true,"cves":["CVE-2026-71001"]},{"qid":99401,"severity":5,"cvss3_base":9.1,"status":"New","cves":[]}]}]}'
+    '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Trivy"}},"results":[{"ruleId":"CVE-2026-71004","level":"error","properties":{"cve_id":"CVE-2026-71004","cwe_id":"CWE-787","cvss_score":9.8,"is_kev":true,"service_id":"payments-ledger-api","exploit_vector":"TLS_HEARTBEAT","affected_port":8443}}]}]}'
   );
   const [intakeBusy, setIntakeBusy] = useState(false);
   const [intakeError, setIntakeError] = useState<string | null>(null);
@@ -326,18 +329,14 @@ export const View1RacePipeline: React.FC<View1RacePipelineProps> = ({
 
               <div>
                 <label htmlFor="intake-token-input" className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  {isLiveFeedMode ? 'X-Warrant-Intake-Token (Required in Live Mode)' : 'X-Warrant-Intake-Token'}
+                  X-Warrant-Intake-Token (Headless CLI Only)
                 </label>
                 <input
                   id="intake-token-input"
                   type="password"
                   value={intakeToken}
                   onChange={(e) => setIntakeToken(e.target.value)}
-                  placeholder={
-                    isLiveFeedMode
-                      ? 'Required: paste WARRANT_INTAKE_TOKEN from .env'
-                      : 'Optional in offline sandbox; required in live/K8s'
-                  }
+                  placeholder="Optional in Console session; used by headless scanners"
                   className="w-full text-xs font-mono border border-slate-300 rounded px-2 py-1.5 bg-white text-slate-900"
                 />
               </div>
@@ -655,14 +654,26 @@ export const View1RacePipeline: React.FC<View1RacePipelineProps> = ({
                   {selectedItem.warrant_id || 'UNBOUND'}
                 </div>
               </div>
-              <button
-                type="button"
-                aria-label="Close execution trace drawer"
-                onClick={() => setSelectedItem(null)}
-                className="p-1 rounded hover:bg-slate-200 text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                {onInspectCVEInDatabase && (
+                  <button
+                    type="button"
+                    onClick={() => onInspectCVEInDatabase(selectedItem.cve_id)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-mono font-semibold"
+                  >
+                    <Database className="w-3.5 h-3.5 text-slate-600" />
+                    <span>Drill Down in CVE DB</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Close execution trace drawer"
+                  onClick={() => setSelectedItem(null)}
+                  className="p-1 rounded hover:bg-slate-200 text-slate-600"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="p-4 bg-slate-100 border-b border-slate-200 grid grid-cols-2 gap-2 text-xs font-mono">

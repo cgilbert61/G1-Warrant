@@ -19,6 +19,7 @@ import { View4ContainmentLockout } from './components/View4ContainmentLockout';
 import { View5AuditorLedger } from './components/View5AuditorLedger';
 import { AuditorPortal } from './components/AuditorPortal';
 import { LiveFeedsModal } from './components/LiveFeedsModal';
+import { CVEDatabaseModal } from './components/CVEDatabaseModal';
 import { VendorConnectorsModal } from './components/VendorConnectorsModal';
 import { SIEMDestinationsModal } from './components/SIEMDestinationsModal';
 import { SIEMViewStatusStrip } from './components/SIEMViewStatusStrip';
@@ -37,6 +38,8 @@ export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<ViewKey>('VIEW1_RACE');
   const [smartcardBarEnabled, setSmartcardBarEnabled] = useState(true);
   const [showFeedsModal, setShowFeedsModal] = useState(false);
+  const [showCVEDBModal, setShowCVEDBModal] = useState(false);
+  const [cveDBInitialID, setCveDBInitialID] = useState<string | null>(null);
   const [showConnectorsModal, setShowConnectorsModal] = useState(false);
   const [showSIEMModal, setShowSIEMModal] = useState(false);
   const [flushingSIEMId, setFlushingSIEMId] = useState<string | null>(null);
@@ -142,6 +145,7 @@ export const App: React.FC = () => {
   const postRawJSON = async (url: string, rawBody: string, extraHeaders?: Record<string, string>) => {
     const res = await fetch(url, {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...(extraHeaders || {}) },
       body: rawBody,
     });
@@ -279,9 +283,18 @@ export const App: React.FC = () => {
         onOpenVendorConnectors={() => setShowConnectorsModal(true)}
         configuredVendorCount={(snapshot.vendor_connectors || []).filter((c) => c.read_configured).length}
         totalVendorCount={(snapshot.vendor_connectors || []).length || 18}
+        onOpenCVEDatabase={() => {
+          setCveDBInitialID(null);
+          setShowCVEDBModal(true);
+        }}
+        cveDBCount={
+          (snapshot.feed_status?.cisa_kev_catalog_count || 0) +
+          (snapshot.feed_status?.osv_advisories?.length || 0) +
+          snapshot.remediations.length
+        }
         onOpenSIEMDestinations={() => setShowSIEMModal(true)}
         activeSIEMCount={(snapshot.siem_destinations || []).filter((d) => d.enabled).length}
-        failedSIEMCount={(snapshot.siem_destinations || []).filter((d) => Boolean(d.last_error) || d.failed_count > 0).length}
+        failedSIEMCount={(snapshot.siem_destinations || []).filter((d) => d.enabled && (Boolean(d.last_error) || d.failed_count > 0)).length}
         onOpenInbox={() => setActiveView('VIEW2_WARRANTS')}
         onTriggerFreeze={async (mode, actor, reason) => {
           await postActionJSON(
@@ -417,6 +430,10 @@ export const App: React.FC = () => {
               );
             }}
             onJumpToExceptions={() => setActiveView('VIEW2_WARRANTS')}
+            onInspectCVEInDatabase={(cveId) => {
+              setCveDBInitialID(cveId);
+              setShowCVEDBModal(true);
+            }}
           />
         )}
 
@@ -690,6 +707,16 @@ export const App: React.FC = () => {
         />
       )}
 
+      {showCVEDBModal && (
+        <CVEDatabaseModal
+          initialDrilldownId={cveDBInitialID}
+          onClose={() => {
+            setShowCVEDBModal(false);
+            setCveDBInitialID(null);
+          }}
+        />
+      )}
+
       {showFeedsModal && snapshot.feed_status && (
         <LiveFeedsModal
           feedStatus={snapshot.feed_status}
@@ -697,34 +724,32 @@ export const App: React.FC = () => {
           onChangeAutomationToken={saveAutomationToken}
           onClose={() => setShowFeedsModal(false)}
           onSaveConfig={async (cfg) => {
-            const res = await postActionJSON('/api/v1/feeds/config', cfg, 'FEED_MUTATION', {}, true);
+            const hdrs = automationToken.trim() ? { 'X-Warrant-Automation-Token': automationToken.trim() } : undefined;
+            const res = await postJSON('/api/v1/feeds/config', cfg, hdrs);
             if (res && typeof res === 'object' && 'feed_status' in res) {
               setSnapshot((prev) => (prev ? { ...prev, feed_status: (res as any).feed_status } : prev));
             }
             await loadBootstrap();
           }}
           onSyncKEV={async () => {
-            const res = await postActionJSON('/api/v1/feeds/sync/kev', {}, 'FEED_MUTATION', {}, true);
+            const hdrs = automationToken.trim() ? { 'X-Warrant-Automation-Token': automationToken.trim() } : undefined;
+            const res = await postJSON('/api/v1/feeds/sync/kev', {}, hdrs);
             if (res && typeof res === 'object' && 'feed_status' in res) {
               setSnapshot((prev) => (prev ? { ...prev, feed_status: (res as any).feed_status } : prev));
             }
             await loadBootstrap();
           }}
           onSyncOSV={async () => {
-            const res = await postActionJSON('/api/v1/feeds/sync/osv', {}, 'FEED_MUTATION', {}, true);
+            const hdrs = automationToken.trim() ? { 'X-Warrant-Automation-Token': automationToken.trim() } : undefined;
+            const res = await postJSON('/api/v1/feeds/sync/osv', {}, hdrs);
             if (res && typeof res === 'object' && 'feed_status' in res) {
               setSnapshot((prev) => (prev ? { ...prev, feed_status: (res as any).feed_status } : prev));
             }
             await loadBootstrap();
           }}
           onIngestOSV={async (osvId, serviceId) => {
-            await postActionJSON(
-              '/api/v1/feeds/osv/ingest',
-              { osv_id: osvId, service_id: serviceId },
-              'FEED_MUTATION',
-              {},
-              true
-            );
+            const hdrs = automationToken.trim() ? { 'X-Warrant-Automation-Token': automationToken.trim() } : undefined;
+            await postJSON('/api/v1/feeds/osv/ingest', { osv_id: osvId, service_id: serviceId }, hdrs);
             await loadBootstrap();
             setShowFeedsModal(false);
             setActiveView('VIEW1_RACE');

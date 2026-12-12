@@ -853,6 +853,7 @@ func (o *ControlPlaneOrchestrator) BuildHTTPHandler() http.Handler {
 	})
 
 	// Optional Live Threat & Scanner Feeds (CISA KEV, Google OSV.dev, Trivy Sidecar)
+	o.registerCVEDatabaseRoutes(mux)
 	mux.HandleFunc("GET /api/v1/feeds/status", func(w http.ResponseWriter, r *http.Request) {
 		st, err := o.Store.GetLiveFeedStatus(r.Context())
 		if err != nil {

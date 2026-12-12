@@ -228,7 +228,7 @@ docker compose exec warrantd /warrant preflight
 
 Opening **`http://localhost:8080`** presents the **G1-Warrant SecOps Administrative & MFA Portal** (`PBKDF2-HMAC-SHA256` 100,000-round password verification + 6-digit TOTP / Cisco Duo / Okta Verify Push 2FA + `HttpOnly; SameSite=Strict` HMAC-SHA256 session cookie).
 
-In **Evaluation / Sandbox Mode** (default simulator mode — automatically disabled in `WARRANT_CLUSTER_DRIVER=kubernetes` or `WARRANT_FEED_MODE=live`), four demo accounts are pre-seeded and displayed directly on the login screen (with **Fill Form**, **Auto-Fill MFA Token**, and **DEV ADMIN LOGIN** shortcuts):
+In **Evaluation / Sandbox Mode** (default simulator mode — automatically disabled in `WARRANT_CLUSTER_DRIVER=kubernetes` or `WARRANT_POSTURE=live`), four demo accounts are pre-seeded and displayed directly on the login screen (with **Fill Form**, **Auto-Fill MFA Token**, and **DEV ADMIN LOGIN** shortcuts):
 
 | Operator Principal (Email) | Role | Passphrase | 6-Digit TOTP |
 | :--- | :--- | :--- | :--- |
@@ -239,25 +239,30 @@ In **Evaluation / Sandbox Mode** (default simulator mode — automatically disab
 
 - **Interactive Push 2FA:** Click **Send Duo Push** or **Verify with Okta** on the login card to test the number-matching challenge flow (automatically disabled when `WARRANT_AIRGAP_STRICT=true`).
 - **3PAO Auditor Vault:** Accessible directly at **`http://localhost:8080/auditor`** using a minted `g1aud_*` auditor token.
-- **Production Operator Provisioning:** In `kubernetes` or `live` mode, sandbox demo accounts and `/api/v1/auth/dev-quick-login` fail closed (`HTTP 403`). Provision production console accounts via `WARRANT_CONSOLE_USERS_FILE` (or `WARRANT_CONSOLE_USERS_JSON`) and set a strong `WARRANT_SESSION_SECRET`.
+- **Production Operator Provisioning:** In `WARRANT_CLUSTER_DRIVER=kubernetes` or `WARRANT_POSTURE=live`, sandbox demo accounts and `/api/v1/auth/dev-quick-login` fail closed (`HTTP 403`). Provision production console accounts via `WARRANT_CONSOLE_USERS_FILE` (or `WARRANT_CONSOLE_USERS_JSON`) and set a strong `WARRANT_SESSION_SECRET`.
 
 > **Production Kubernetes Cluster Handoff (`k8s/`):** To point `warrantd` at a live Kubernetes + Cilium cluster instead of `fleet-sim` (`/api/v1/simulate/*` fault-injection drills are automatically disabled in `kubernetes` and `live` feed modes):
 > - `WARRANT_CLUSTER_DRIVER=kubernetes` (uses in-cluster SA mounts or `WARRANT_KUBE_API_URL`), `WARRANT_TETRAGON_SENSOR_TOKEN=<sensor-secret>`, `WARRANT_INTAKE_TOKEN=<scanner-intake-secret>`, and optional `WARRANT_AUTOMATION_TOKEN=<cron-feed-anchor-secret>`
 > - `WARRANT_KMS_SIGN_URL=https://<vault-or-kms-proxy>/v1/sign` and `WARRANT_KMS_PUBLIC_KEY_B64=<ed25519-pub-b64>`
 > - `WARRANT_EXTERNAL_ANCHOR_URL=https://<rekor-or-s3-object-lock-webhook>/anchor` and one-shot `WARRANT_BOOTSTRAP_ADMIN_TOKEN=<genesis-registrar-secret>` (auto-disabled after seal)
 
-### Optional Zero-Cost Live Threat & Scanner Feeds (`offline` Enclave Default vs. `live`)
+### Default Zero-Cost Live Threat & Scanner Feeds (`CISA KEV` · `Google OSV.dev` · `Aquasec Trivy`) & Historical CVE Depth
 
-By default, `WARRANT_FEED_MODE=offline` keeps G1-Warrant 100% air-gapped for federal enclaves and deterministic CI runs. To pull **live US Government CISA KEV bulletins (`cisa.gov`)**, **Google OSV.dev SBOM advisories (`api.osv.dev`)**, and **live `aquasec/trivy` container `SARIF 2.1.0` scans** (authenticated via `WARRANT_INTAKE_TOKEN` and sanitized through `warrant-extractor`):
+Out of the box, `docker compose up --build -d` (`make up`) defaults to **`WARRANT_FEED_MODE=live`** and **`WARRANT_TRIVY_ENABLED=true`**, automatically launching `trivy-scanner` and downloading live public vulnerability feeds through the zero-egress `warrant-extractor` on startup:
+
+- **Zero Special Auth to Download or Ingest in Console:** Operators signed into the MFA Console session can sync/toggle feeds (`/api/v1/feeds/*`) and submit scanner exports (`/api/v1/intake/*`) directly via their session cookie with **zero tokens, zero smartcards, and zero dual-key**. Cryptographic `2-of-2` dual-key remains strictly on class signing and rollout approvals (`WARRANT_INTAKE_TOKEN` and `WARRANT_AUTOMATION_TOKEN` are enforced only for headless unauthenticated CLI/cron/sidecar callers).
+- **No Calendar Date Cutoff & Zero Collection Caps — Historical CVE Depth by Collector:**
+  1. **US Gov CISA KEV (`cisa.gov`):** Downloads the **entire** Known Exploited Vulnerabilities catalog from its launch (`2021-11-03` → present, **`1,800+` CVEs** spanning historical CVE identifiers back to **`CVE-2002-*`**).
+  2. **Google OSV.dev SBOM Lookup (`api.osv.dev`):** Uncapped collection and hydration of vulnerabilities from **any year** matching the exact `pkg:` PURL versions registered on estate workloads, automatically routing all discovered advisories into the Race Pipeline on startup (unless `WARRANT_AUTO_INGEST_OSV=false`).
+  3. **`aquasec/trivy` Container Scanner Sidecar (`trivy-scanner`):** Scans target container images (`WARRANT_TRIVY_TARGETS`, default `curlimages/curl:8.3.0=fulfillment-worker,nginx:1.24.0-alpine=checkout-cart-svc`) against the full Trivy vulnerability database (**`1999–present`**) across all severities (`WARRANT_TRIVY_SEVERITIES=CRITICAL,HIGH,MEDIUM,LOW`) with **zero finding cap** (`WARRANT_TRIVY_MAX_FINDINGS=0`).
+- **PostgreSQL CVE Database Explorer & Relational Record Drill-Down (`CVE DB` in Command Bar & `GET /api/v1/db/cves/{id}`):** Provides direct read visibility across `remediation_items`, `osv_advisories`, and `cisa_kev_catalog`, with instant search and 1-click relational drill-down joining `containment_bridges`, `admission_lockouts`, `drift_incidents`, `ceiling_exceptions`, `attestation_records`, and WORM `remediation_traces` (plus raw PostgreSQL JSON export).
+
+To run **100% air-gapped / offline** (for isolated federal enclaves or deterministic CI runs):
 
 ```powershell
-# Windows PowerShell
-$env:WARRANT_FEED_MODE="live"; $env:WARRANT_TRIVY_ENABLED="true"; $env:WARRANT_INTAKE_TOKEN="g1-intake-$([guid]::NewGuid().ToString('N'))"; $env:WARRANT_BOOTSTRAP_ADMIN_TOKEN="g1-genesis-$([guid]::NewGuid().ToString('N'))"; docker compose --profile live-feeds up --build -d
-```
-
-```bash
-# Linux / macOS
-WARRANT_FEED_MODE=live WARRANT_TRIVY_ENABLED=true WARRANT_INTAKE_TOKEN="$(openssl rand -hex 24)" WARRANT_BOOTSTRAP_ADMIN_TOKEN="$(openssl rand -hex 24)" docker compose --profile live-feeds up --build -d
+# Air-gapped offline enclave mode (PowerShell / Bash)
+make up-offline
+# or: WARRANT_FEED_MODE=offline WARRANT_TRIVY_ENABLED=false docker compose up --build -d
 ```
 
 ---

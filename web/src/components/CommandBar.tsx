@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Shield, AlertOctagon, Inbox, CreditCard, Lock, Unlock, X, Sun, Moon, PlugZap, LogOut, Radio } from 'lucide-react';
+import { Shield, AlertOctagon, Inbox, CreditCard, Lock, Unlock, X, Sun, Moon, PlugZap, LogOut, Radio, Database } from 'lucide-react';
 import type { DSSEEnvelope, GlobalScoreboard, LiveFeedStatus, Principal, TestSmartcardPersona } from '../types';
 import type { ThemeMode } from '../lib/theme';
 import { formatDurationSeconds } from '../lib/templates';
@@ -16,6 +16,8 @@ interface CommandBarProps {
   smartcardBarEnabled: boolean;
   onToggleSmartcardBar: () => void;
   onOpenLiveFeeds: () => void;
+  onOpenCVEDatabase?: () => void;
+  cveDBCount?: number;
   onOpenVendorConnectors?: () => void;
   configuredVendorCount?: number;
   totalVendorCount?: number;
@@ -41,6 +43,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   smartcardBarEnabled,
   onToggleSmartcardBar,
   onOpenLiveFeeds,
+  onOpenCVEDatabase,
+  cveDBCount = 0,
   onOpenVendorConnectors,
   configuredVendorCount = 0,
   totalVendorCount = 18,
@@ -254,7 +258,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               type="button"
               onClick={onOpenLiveFeeds}
               className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-mono font-medium transition shrink-0"
-              title={`Configure Optional Live Threat & Scanner Feeds (CISA KEV: ${feedStatus?.cisa_kev_catalog_count || 1284}, Google OSV.dev, Aquasec Trivy)`}
+              title={`Configure Live Threat & Scanner Feeds (CISA KEV: ${feedStatus?.cisa_kev_catalog_count || 0}, Google OSV.dev, Aquasec Trivy)`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
@@ -262,9 +266,21 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 }`}
               />
               <span>
-                Feeds: {feedStatus?.config?.mode === 'live' ? `ONLINE (${feedStatus.cisa_kev_catalog_count || 1284})` : 'OFFLINE'}
+                Feeds: {feedStatus?.config?.mode === 'live' ? `ONLINE (${feedStatus.cisa_kev_catalog_count || 0})` : 'OFFLINE'}
               </span>
             </button>
+
+            {onOpenCVEDatabase && (
+              <button
+                type="button"
+                onClick={onOpenCVEDatabase}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-mono font-medium transition shrink-0"
+                title="Open PostgreSQL CVE Database Explorer & Relational Record Drill-Down (remediation_items, osv_advisories, cisa_kev_catalog)"
+              >
+                <Database className="w-3.5 h-3.5 text-slate-600" />
+                <span>CVE DB: {cveDBCount.toLocaleString()}</span>
+              </button>
+            )}
 
             <button
               type="button"
