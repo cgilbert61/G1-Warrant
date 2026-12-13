@@ -19,6 +19,10 @@
 
 > **Core Operational Principle:** **Zero-downtime Storm Shelter in seconds; Twin-proven permanent closure in minutes.**
 
+> [!TIP]
+> **Test G1-Warrant Locally with [G1 Estate Factory](https://github.com/cgilbert61/G1-Estate-Factory):**
+> Generate reproducible `small` / `mid` / `fortune500` synthetic enterprise fleets with deterministic per-host CycloneDX 1.6 PURL SBOM manifests (`software/<host-id>.sbom.json`), live-container mounted `sbom.json` files seeded with hygiene-driven shares of known OSV/KEV-class vulnerable packages (`openssh`, `curl`, `log4j-core`, `nginx`, `openssl`, `xz-utils`, `golang.org/x/net`), `--epochs 0,30,90` temporal drift sequences (`incident` + `remediation` events), and `~/.g1/estates/<estate-id>.json` local discovery — then validate G1-Warrant's CVE/KEV detection and containment workflows against `truth.json` (`software[]`).
+
 ---
 
 ## What Is G1-Warrant & What Problem Does It Solve?
@@ -458,15 +462,6 @@ make docker-test
 - [`k8s/`](k8s/) & [`deploy/aws/`](deploy/aws/) — Production Kubernetes Deployment, `NetworkPolicy` zero-egress isolation, RBAC manifests, and turnkey AWS PrivateLink `VM_TWIN` proving enclave CloudFormation stack
 - [`web/`](web/) — Embedded React 19 + TypeScript Section 508 / WCAG 2.1 AA 5-View Operator Console
 - [`docs/`](docs/) & [`reports/`](reports/) — [`race_pipeline_walkthrough.md`](docs/race_pipeline_walkthrough.md), [`g1_warrant_system_security_plan.md`](docs/g1_warrant_system_security_plan.md), [`sdk_and_cli_guide.md`](docs/sdk_and_cli_guide.md), [`vendor_integration_reference.md`](docs/vendor_integration_reference.md), OSCAL `1.1.2` component definitions, CycloneDX `1.5` SBOM, and 9-Gate DevSecOps audit artifacts
-
----
-
-## Synthetic Estate Testing (`G1-Estate-Factory`)
-
-To test **G1-Warrant** against reproducible, multi-scale synthetic enterprise fleets with known vulnerability ground truth, use the companion **[G1 Estate Factory](https://github.com/cgilbert61/G1-Estate-Factory)** repository:
-
-- **What it provides for G1-Warrant:** Deterministic per-host CycloneDX 1.6 PURL SBOM manifests (`software/<host-id>.sbom.json`) and live-container mounted `sbom.json` files seeded with hygiene-driven shares of known OSV/KEV-class vulnerable packages (`openssh`, `curl`, `log4j-core`, `nginx`, `openssl`, `xz-utils`, `golang.org/x/net`), plus `--epochs 0,30,90` multi-epoch drift sequences (`incident` + `remediation` events) and `~/.g1/estates/<estate-id>.json` local discovery.
-- **How to use it:** Generate an estate with `estate-factory build --size mid --industry financial --seed warrant-test --out ./estates/warrant-test`, ingest `./estates/warrant-test/software/*.sbom.json` into G1-Warrant, and validate detected CVEs/KEVs and containment workflows against `truth.json` (`software[]`).
 
 ---
 
