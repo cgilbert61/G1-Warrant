@@ -285,6 +285,14 @@ make up-offline
 # or: WARRANT_FEED_MODE=offline WARRANT_TRIVY_ENABLED=false docker compose up --build -d
 ```
 
+### Optional G1 Estate Factory §8 Discovery (`~/.g1/estates/*.json`)
+
+G1-Warrant remains 100% standalone by default (its built-in 6-service seed estate is always the primary governed estate), while automatically detecting live **G1 Estate Factory §8** synthetic estates when present on disk:
+
+- **Fail-Silent Startup Discovery & Pure-Go Liveness Verification:** On startup, `warrantd` scans `G1_ESTATES_DISCOVERY_DIR` (default `~/.g1/estates/*.json`, with optional `G1_ESTATES_PATH_MAP=<host_prefix>=<container_prefix>` for read-only container mounts), validates required §8 descriptor fields, parses `<estate_dir>/docker-compose.yml` in pure Go (zero `docker` CLI dependency), and verifies bounded TCP port liveness (`<= 750ms`) across active `descriptor.profiles`. Missing directories, corrupt descriptors, or stopped estates are silently treated as absent with zero warnings or changes to Warrant behavior.
+- **Strict Anti-Cheat (`pkg:` PURLs Only) & Zero Transmission:** Warrant reads **only** `scope_id`, `tier`, `container_name`, and `pkg:` `components[].purl` from `<software_dir>/*.sbom.json`—explicitly ignoring any planted `vulnerable`/`vuln_id`/`kev`/`severity` hints and **never** opening `truth_path` (`truth.json`). Outbound `api.osv.dev` batch queries transmit bare `pkg:` PURLs only (never `estate_id`, `scope_id`, or host paths).
+- **Scope Isolation & Automatic `down` Cleanup:** Discovered workloads are namespaced as `<estate_id>:<scope_id>`, matched through Warrant's live OSV + CISA KEV pipeline, surfaced in **View 3 (`Tab B -> Discovered Synthetic Estates`)** (`GET /api/v1/estate/discovered`) and the **CVE Database Explorer** (`ESTATE: <estate_id>` badge and `?estate_id=` filter), and **strictly isolated** from Standing Warrants, Shadow/Twin, the 5-stage Race Pipeline, and the `4/6` `GlobalScoreboard`. When an estate goes `down` at the factory, its synthetic `estate_services` and `osv_advisories` rows are automatically purged (`0` orphans) on next startup.
+
 ---
 
 ## Official SDKs & Command-Line Interfaces (`Go` & `Python`)
@@ -450,6 +458,15 @@ make docker-test
 - [`k8s/`](k8s/) & [`deploy/aws/`](deploy/aws/) — Production Kubernetes Deployment, `NetworkPolicy` zero-egress isolation, RBAC manifests, and turnkey AWS PrivateLink `VM_TWIN` proving enclave CloudFormation stack
 - [`web/`](web/) — Embedded React 19 + TypeScript Section 508 / WCAG 2.1 AA 5-View Operator Console
 - [`docs/`](docs/) & [`reports/`](reports/) — [`race_pipeline_walkthrough.md`](docs/race_pipeline_walkthrough.md), [`g1_warrant_system_security_plan.md`](docs/g1_warrant_system_security_plan.md), [`sdk_and_cli_guide.md`](docs/sdk_and_cli_guide.md), [`vendor_integration_reference.md`](docs/vendor_integration_reference.md), OSCAL `1.1.2` component definitions, CycloneDX `1.5` SBOM, and 9-Gate DevSecOps audit artifacts
+
+---
+
+## Synthetic Estate Testing (`G1-Estate-Factory`)
+
+To test **G1-Warrant** against reproducible, multi-scale synthetic enterprise fleets with known vulnerability ground truth, use the companion **[G1 Estate Factory](https://github.com/cgilbert61/G1-Estate-Factory)** repository:
+
+- **What it provides for G1-Warrant:** Deterministic per-host CycloneDX 1.6 PURL SBOM manifests (`software/<host-id>.sbom.json`) and live-container mounted `sbom.json` files seeded with hygiene-driven shares of known OSV/KEV-class vulnerable packages (`openssh`, `curl`, `log4j-core`, `nginx`, `openssl`, `xz-utils`, `golang.org/x/net`), plus `--epochs 0,30,90` multi-epoch drift sequences (`incident` + `remediation` events) and `~/.g1/estates/<estate-id>.json` local discovery.
+- **How to use it:** Generate an estate with `estate-factory build --size mid --industry financial --seed warrant-test --out ./estates/warrant-test`, ingest `./estates/warrant-test/software/*.sbom.json` into G1-Warrant, and validate detected CVEs/KEVs and containment workflows against `truth.json` (`software[]`).
 
 ---
 
